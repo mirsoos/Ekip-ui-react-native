@@ -9,12 +9,12 @@ import { useTheme } from '@/src/lib/theme';
 export default function OnboardingRoute() {
   const router = useRouter();
   const { isDark } = useTheme();
-  const setOnboarded = useAuthStore((s) => s.setOnboarded);
+  const completeOnboarding = useAuthStore((s) => s.completeOnboarding);
 
-  const handleComplete = useCallback(() => {
-    setOnboarded(true);
+  const handleComplete = useCallback(async () => {
+    await completeOnboarding();
     router.replace('/(tabs)/discover');
-  }, [setOnboarded, router]);
+  }, [completeOnboarding, router]);
 
   return (
     <View style={styles.container}>

@@ -8,6 +8,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   Platform,
+  ActivityIndicator,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
 } from 'react-native';
@@ -24,6 +25,9 @@ import { useTheme, colors as themeColors, spacing, radii, sharedStyles } from '@
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getMultiRowContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import { useAuthStore } from '@/src/store/authStore';
+import { EkipMemberRole, ekipService } from '@/src/features/ekip/services/ekipService';
 import type { Group, GroupMember, GroupRequest } from '@/src/types/database';
 
 const categoryIcons: Record<string, IconName> = {
@@ -57,10 +61,137 @@ export function ActivityScreenComponent({
   onScrollOffsetChange?: (offset: number) => void;
 }) {
   const { groups, members, requests, updateRequest, addNotification } = useAppData();
+  const meId = useAuthStore((s) => s.me.id);
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { t, isRTL } = useI18n();
+  const { t, isRTL, language } = useI18n();
   const { showToast } = useToast();
+
+  const [createdGroups, setCreatedGroups] = useState<Group[]>([]);
+  const [createdCursor, setCreatedCursor] = useState<string | undefined>(undefined);
+  const [createdHasMore, setCreatedHasMore] = useState(false);
+  const [isLoadingCreated, setIsLoadingCreated] = useState(false);
+  const [isLoadingMoreCreated, setIsLoadingMoreCreated] = useState(false);
+  const createdUserIdRef = useRef<string | null>(null);
+
+  const [joinedGroups, setJoinedGroups] = useState<Group[]>([]);
+  const [joinedCursor, setJoinedCursor] = useState<string | undefined>(undefined);
+  const [joinedHasMore, setJoinedHasMore] = useState(false);
+  const [isLoadingJoined, setIsLoadingJoined] = useState(false);
+  const [isLoadingMoreJoined, setIsLoadingMoreJoined] = useState(false);
+  const joinedUserIdRef = useRef<string | null>(null);
+
+  const [internalTab] = useState('created');
+  const activeTab = onChangeTab ? tab : internalTab;
+
+  const loadCreatedEkips = useCallback(
+    async (cursor?: string) => {
+      if (!meId) return;
+      const isNextPage = Boolean(cursor);
+      if (isNextPage) setIsLoadingMoreCreated(true);
+      else setIsLoadingCreated(true);
+
+      try {
+        const res = await ekipService.getUserEkips({
+          targetUserId: meId,
+          roleFilter: EkipMemberRole.HOST,
+          cursor,
+          pageSize: 20,
+        });
+        const nextGroups = res.items.map((entry) => entry.group);
+        setCreatedGroups((prev) => {
+          if (!isNextPage) return nextGroups;
+          const existingIds = new Set(prev.map((g) => g.id));
+          return [...prev, ...nextGroups.filter((g) => !existingIds.has(g.id))];
+        });
+        setCreatedCursor(res.nextCursor);
+        setCreatedHasMore(res.hasMore && Boolean(res.nextCursor));
+        createdUserIdRef.current = meId;
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+      } finally {
+        if (isNextPage) setIsLoadingMoreCreated(false);
+        else setIsLoadingCreated(false);
+      }
+    },
+    [meId, showToast, language]
+  );
+
+  const loadJoinedEkips = useCallback(
+    async (cursor?: string) => {
+      if (!meId) return;
+      const isNextPage = Boolean(cursor);
+      if (isNextPage) setIsLoadingMoreJoined(true);
+      else setIsLoadingJoined(true);
+
+      try {
+        const participantPromise = ekipService.getUserEkips({
+          targetUserId: meId,
+          roleFilter: EkipMemberRole.PARTICIPANT,
+          cursor,
+          pageSize: 20,
+        });
+
+        const [participantRes, companionRes] = await Promise.all([
+          participantPromise,
+          !isNextPage
+            ? ekipService
+                .getUserEkips({
+                  targetUserId: meId,
+                  roleFilter: EkipMemberRole.HOST_COMPANION,
+                  pageSize: 20,
+                })
+                .catch(() => ({ items: [], nextCursor: undefined, hasMore: false }))
+            : Promise.resolve({ items: [], nextCursor: undefined, hasMore: false }),
+        ]);
+
+        const merged = [
+          ...participantRes.items.map((entry) => entry.group),
+          ...companionRes.items.map((entry) => entry.group),
+        ];
+
+        setJoinedGroups((prev) => {
+          const base = isNextPage ? prev : [];
+          const seen = new Set(base.map((g) => g.id));
+          const unique = [...base];
+          for (const g of merged) {
+            if (!seen.has(g.id)) {
+              seen.add(g.id);
+              unique.push(g);
+            }
+          }
+          return unique;
+        });
+        setJoinedCursor(participantRes.nextCursor);
+        setJoinedHasMore(participantRes.hasMore && Boolean(participantRes.nextCursor));
+        joinedUserIdRef.current = meId;
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+      } finally {
+        if (isNextPage) setIsLoadingMoreJoined(false);
+        else setIsLoadingJoined(false);
+      }
+    },
+    [meId, showToast, language]
+  );
+
+  useEffect(() => {
+    if (!meId) return;
+    if (activeTab === 'created' && createdUserIdRef.current === meId) return;
+    if (activeTab === 'joined' && joinedUserIdRef.current === meId) return;
+    if (activeTab !== 'created' && activeTab !== 'joined') return;
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      if (activeTab === 'created') void loadCreatedEkips();
+      else if (activeTab === 'joined') void loadJoinedEkips();
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [meId, activeTab, loadCreatedEkips, loadJoinedEkips]);
 
   const flatListRef = useRef<FlatList<Group | GroupRequest>>(null);
   const initialOffset = useMemo(
@@ -84,9 +215,6 @@ export function ActivityScreenComponent({
     }
   }, [initialScrollOffset]);
 
-  const [internalTab] = useState('created');
-  const activeTab = onChangeTab ? tab : internalTab;
-
   const [showRequests, setShowRequests] = useState(false);
   const [requestsGroupId, setRequestsGroupId] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(false);
@@ -94,22 +222,18 @@ export function ActivityScreenComponent({
 
   const {
     groupsById,
-    createdGroups,
-    joinedGroups,
     myRequests,
     activeMembersByGroup,
     pendingRequestsByGroup,
   } = useMemo(() => {
     const groupsByIdMap = new Map(groups.map((group) => [group.id, group]));
     const activeMembersMap = new Map<string, GroupMember[]>();
-    const joinedGroupIds = new Set<string>();
 
     for (const member of members) {
       if (member.status !== 'active') continue;
       const groupMembers = activeMembersMap.get(member.group_id);
       if (groupMembers) groupMembers.push(member);
       else activeMembersMap.set(member.group_id, [member]);
-      if (member.user_id === 'me') joinedGroupIds.add(member.group_id);
     }
 
     const pendingRequestsMap = new Map<string, GroupRequest[]>();
@@ -124,10 +248,6 @@ export function ActivityScreenComponent({
 
     return {
       groupsById: groupsByIdMap,
-      createdGroups: groups.filter((group) => group.owner_id === 'me'),
-      joinedGroups: groups.filter(
-        (group) => group.owner_id !== 'me' && joinedGroupIds.has(group.id)
-      ),
       myRequests: userRequests,
       activeMembersByGroup: activeMembersMap,
       pendingRequestsByGroup: pendingRequestsMap,
@@ -321,7 +441,7 @@ export function ActivityScreenComponent({
               <View style={[styles.statsGrid, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
                 <StatBox
                   icon="Users"
-                  value={groupMembers.length}
+                  value={groupMembers.length || group.member_count}
                   label={t('common.members')}
                   onPress={() => openMembers(group.id)}
                 />
@@ -492,9 +612,55 @@ export function ActivityScreenComponent({
     ]
   );
 
+  const isLoadingActiveTab =
+    activeTab === 'created'
+      ? isLoadingCreated
+      : activeTab === 'joined'
+      ? isLoadingJoined
+      : false;
+
+  const isLoadingMoreActiveTab =
+    activeTab === 'created'
+      ? isLoadingMoreCreated
+      : activeTab === 'joined'
+      ? isLoadingMoreJoined
+      : false;
+
+  const handleRefreshActiveTab = useCallback(() => {
+    if (activeTab === 'created') {
+      void loadCreatedEkips();
+    } else if (activeTab === 'joined') {
+      void loadJoinedEkips();
+    }
+  }, [activeTab, loadCreatedEkips, loadJoinedEkips]);
+
+  const handleLoadMoreActiveTab = useCallback(() => {
+    if (activeTab === 'created' && createdHasMore && !isLoadingCreated && !isLoadingMoreCreated) {
+      void loadCreatedEkips(createdCursor);
+    } else if (activeTab === 'joined' && joinedHasMore && !isLoadingJoined && !isLoadingMoreJoined) {
+      void loadJoinedEkips(joinedCursor);
+    }
+  }, [
+    activeTab,
+    createdHasMore,
+    isLoadingCreated,
+    isLoadingMoreCreated,
+    loadCreatedEkips,
+    createdCursor,
+    joinedHasMore,
+    isLoadingJoined,
+    isLoadingMoreJoined,
+    loadJoinedEkips,
+    joinedCursor,
+  ]);
+
   const emptyList = useMemo(
     () =>
-      activeTab === 'created' ? (
+      isLoadingActiveTab ? (
+        <View style={{ paddingVertical: spacing.xxxl, alignItems: 'center' }}>
+          <ActivityIndicator size="small" color={colors.brandPink} />
+        </View>
+      ) : activeTab === 'created' ? (
         <GlassEmpty
           icon="Crown"
           title={t('activity.noCreated')}
@@ -513,7 +679,17 @@ export function ActivityScreenComponent({
           subtitle={t('activity.noRequestsSub')}
         />
       ),
-    [activeTab, t]
+    [activeTab, colors.brandPink, isLoadingActiveTab, t]
+  );
+
+  const listFooter = useMemo(
+    () =>
+      isLoadingMoreActiveTab ? (
+        <View style={{ paddingVertical: spacing.md, alignItems: 'center' }}>
+          <ActivityIndicator size="small" color={colors.brandPink} />
+        </View>
+      ) : undefined,
+    [isLoadingMoreActiveTab, colors.brandPink]
   );
 
   const contentContainerStyle = useMemo(
@@ -534,6 +710,11 @@ export function ActivityScreenComponent({
         contentOffset={initialOffset}
         onScroll={handleScroll}
         scrollEventThrottle={16}
+        refreshing={isLoadingActiveTab}
+        onRefresh={activeTab === 'created' || activeTab === 'joined' ? handleRefreshActiveTab : undefined}
+        onEndReached={handleLoadMoreActiveTab}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={listFooter}
         data={listData}
         renderItem={renderItem}
         keyExtractor={keyExtractor}

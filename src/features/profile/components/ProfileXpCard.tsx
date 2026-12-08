@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { GlassCard, GlassProgress } from '@/src/components/glass';
 import { getIcon } from '@/src/lib/icons';
@@ -7,12 +7,18 @@ import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import type { Profile } from '@/src/types/database';
 
-export const ProfileXpCard = React.memo(function ProfileXpCard({ profile }: { profile: Profile }) {
+export const ProfileXpCard = React.memo(function ProfileXpCard({
+  profile,
+  onPressHistory,
+}: {
+  profile: Profile;
+  onPressHistory?: () => void;
+}) {
   const { colors } = useTheme();
   const { isRTL } = useI18n();
   const Shield = getIcon('Shield');
 
-  return (
+  const cardContent = (
     <GlassCard style={styles.card}>
       <View style={styles.topRow}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -55,6 +61,16 @@ export const ProfileXpCard = React.memo(function ProfileXpCard({ profile }: { pr
       </View>
     </GlassCard>
   );
+
+  if (onPressHistory) {
+    return (
+      <TouchableOpacity activeOpacity={0.85} onPress={onPressHistory}>
+        {cardContent}
+      </TouchableOpacity>
+    );
+  }
+
+  return cardContent;
 });
 
 const styles = StyleSheet.create({

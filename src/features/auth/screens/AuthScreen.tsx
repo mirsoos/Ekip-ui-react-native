@@ -1,5 +1,3 @@
-// --- START OF FILE AuthScreen.tsx ---
-
 import React, { useState, useEffect, useCallback } from 'react';
 import { StyleSheet, BackHandler, Keyboard, KeyboardAvoidingView, Platform } from 'react-native';
 import { WelcomeView } from '../components/WelcomeView';
@@ -7,32 +5,61 @@ import { LoginForm } from '../components/LoginForm';
 import { TwoFactorView } from '../components/TwoFactorView';
 import { ForgotPasswordView } from '../components/ForgotPasswordView';
 import { RegisterWizard } from '../components/RegisterWizard';
+import { GoogleDevAuthSheet } from '../components/GoogleDevAuthSheet';
 import { ScreenTransition } from '@/src/components/common/ScreenTransition';
 import { useI18n } from '@/src/lib/i18n';
 import { sharedStyles } from '@/src/lib/theme';
+import { useGoogleOAuth } from '../hooks/useGoogleOAuth';
+import type { OAuthPrefillData, OtpChannelValue } from '../services/authService';
 
-export function AuthScreen({ onComplete }: { onComplete: () => void }) {
+export interface OtpChallengeState {
+  channel: OtpChannelValue;
+  identifier: string;
+  retryAfterSeconds: number;
+}
+
+export function AuthScreen({ onComplete }: { onComplete: (isNewUser?: boolean) => void }) {
   const { language } = useI18n();
   const [mode, setMode] = useState<'welcome' | 'login' | 'register' | 'forgot'>('welcome');
-  const [show2FA, setShow2FA] = useState(false);
+  const [otpChallenge, setOtpChallenge] = useState<OtpChallengeState | null>(null);
   const [otp, setOtp] = useState('');
   const [forgotStep, setForgotStep] = useState<'request' | 'otp' | 'new-password' | 'success'>('request');
+  const [oauthPrefill, setOauthPrefill] = useState<OAuthPrefillData | null>(null);
 
-  // بستن کیبورد قبل از شروع ترنزیشن صفحه برای جلوگیری از پرش ارتفاع در موبایل
+  const handleOAuthRequiresRegistration = useCallback((prefill: OAuthPrefillData) => {
+    Keyboard.dismiss();
+    setOauthPrefill(prefill);
+    setMode('register');
+  }, []);
+
+  const {
+    isOAuthLoading,
+    devSheetOpen,
+    setDevSheetOpen,
+    startGoogleOAuth,
+    submitIdToken,
+  } = useGoogleOAuth({
+    onAuthenticated: () => onComplete(false),
+    onRequiresRegistration: handleOAuthRequiresRegistration,
+  });
+
   const switchToWelcome = useCallback(() => {
     Keyboard.dismiss();
-    setShow2FA(false);
+    setOtpChallenge(null);
+    setOauthPrefill(null);
     setMode('welcome');
   }, []);
 
   const switchToLogin = useCallback(() => {
     Keyboard.dismiss();
-    setShow2FA(false);
+    setOtpChallenge(null);
+    setOauthPrefill(null);
     setMode('login');
   }, []);
 
   const switchToRegister = useCallback(() => {
     Keyboard.dismiss();
+    setOauthPrefill(null);
     setMode('register');
   }, []);
 
@@ -42,22 +69,21 @@ export function AuthScreen({ onComplete }: { onComplete: () => void }) {
     setMode('forgot');
   }, []);
 
-  const handleLoginSubmit = useCallback(() => {
+  const handleOtpLoginRequested = useCallback((challenge: OtpChallengeState) => {
     Keyboard.dismiss();
     setOtp('');
-    setShow2FA(true);
+    setOtpChallenge(challenge);
   }, []);
 
-  const handleBackFrom2FA = useCallback(() => {
+  const handleBackFromOtp = useCallback(() => {
     Keyboard.dismiss();
-    setShow2FA(false);
+    setOtpChallenge(null);
   }, []);
 
-  // مدیریت دکمه Back فیزیکی و ژست برگشت در اندروید
   useEffect(() => {
     const onHardwareBack = () => {
-      if (mode === 'login' && show2FA) {
-        handleBackFrom2FA();
+      if (mode === 'login' && otpChallenge) {
+        handleBackFromOtp();
         return true;
       }
       if (mode === 'forgot') {
@@ -73,19 +99,18 @@ export function AuthScreen({ onComplete }: { onComplete: () => void }) {
 
     const sub = BackHandler.addEventListener('hardwareBackPress', onHardwareBack);
     return () => sub.remove();
-  }, [mode, show2FA, handleBackFrom2FA, switchToLogin, switchToWelcome]);
+  }, [mode, otpChallenge, handleBackFromOtp, switchToLogin, switchToWelcome]);
 
-  // کلید یکتا برای کامپوننت واحد ScreenTransition
   const activeScreenKey =
     mode === 'welcome'
       ? `auth-welcome-${language}`
       : mode === 'forgot'
       ? `auth-forgot-${forgotStep}-${language}`
       : mode === 'login'
-      ? show2FA
-        ? `auth-2fa-${language}`
+      ? otpChallenge
+        ? `auth-otp-${language}`
         : `auth-login-${language}`
-      : `auth-register-${language}`;
+      : `auth-register-${oauthPrefill ? 'oauth' : 'std'}-${language}`;
 
   return (
     <KeyboardAvoidingView
@@ -97,7 +122,7 @@ export function AuthScreen({ onComplete }: { onComplete: () => void }) {
           <WelcomeView
             onLogin={switchToLogin}
             onRegister={switchToRegister}
-            onOAuth={onComplete}
+            onOAuth={startGoogleOAuth}
           />
         ) : mode === 'forgot' ? (
           <ForgotPasswordView
@@ -106,28 +131,38 @@ export function AuthScreen({ onComplete }: { onComplete: () => void }) {
             onStepChange={setForgotStep}
           />
         ) : mode === 'login' ? (
-          show2FA ? (
+          otpChallenge ? (
             <TwoFactorView
+              challenge={otpChallenge}
               otp={otp}
               setOtp={setOtp}
-              onBack={handleBackFrom2FA}
-              onComplete={onComplete}
+              onBack={handleBackFromOtp}
+              onComplete={() => onComplete(false)}
             />
           ) : (
             <LoginForm
               onBack={switchToWelcome}
-              onSubmit={handleLoginSubmit}
-              onOAuth={onComplete}
+              onSuccess={() => onComplete(false)}
+              onRequestOtpLogin={handleOtpLoginRequested}
+              onOAuth={startGoogleOAuth}
               onForgotPassword={switchToForgot}
             />
           )
         ) : (
           <RegisterWizard
+            oauthPrefill={oauthPrefill}
             onBack={switchToWelcome}
-            onComplete={onComplete}
+            onComplete={() => onComplete(true)}
           />
         )}
       </ScreenTransition>
+
+      <GoogleDevAuthSheet
+        open={devSheetOpen}
+        isLoading={isOAuthLoading}
+        onSubmitToken={submitIdToken}
+        onClose={() => setDevSheetOpen(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

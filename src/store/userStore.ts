@@ -1,36 +1,81 @@
 import { create } from 'zustand';
 import { demoProfiles, demoBadges, demoMissions, demoFriends } from '../lib/demoData';
+import {
+  profileService,
+  ViewerRelationStatusGrpc,
+} from '../features/profile/services/profileService';
 import type { Profile, Badge, Mission, Friendship } from '../types/database';
 
 interface UserState {
   profiles: Profile[];
+  profilesById: Record<string, Profile>;
+  relationStatusById: Record<string, ViewerRelationStatusGrpc>;
+  loadingProfileIds: Record<string, boolean>;
   badges: Badge[];
   missions: Mission[];
   friends: Friendship[];
+  fetchProfile: (userId: string, force?: boolean) => Promise<Profile | null>;
+  setRelationStatus: (userId: string, status: ViewerRelationStatusGrpc) => void;
   addFriend: (friendId: string) => void;
   updateFriend: (id: string, status: Friendship['status']) => void;
 }
 
-export const useUserStore = create<UserState>((set) => ({
+export const useUserStore = create<UserState>((set, get) => ({
   profiles: demoProfiles,
+  profilesById: {},
+  relationStatusById: {},
+  loadingProfileIds: {},
   badges: demoBadges,
   missions: demoMissions,
   friends: demoFriends,
+
+  fetchProfile: async (userId, force = false) => {
+    if (!userId) return null;
+    if (!force && get().profilesById[userId]) {
+      return get().profilesById[userId];
+    }
+
+    set((state) => ({
+      loadingProfileIds: { ...state.loadingProfileIds, [userId]: true },
+    }));
+
+    try {
+      const { profile, viewerRelationStatus } = await profileService.getUserProfile(userId);
+      set((state) => ({
+        profilesById: { ...state.profilesById, [userId]: profile },
+        relationStatusById: { ...state.relationStatusById, [userId]: viewerRelationStatus },
+        loadingProfileIds: { ...state.loadingProfileIds, [userId]: false },
+      }));
+      return profile;
+    } catch (err) {
+      set((state) => ({
+        loadingProfileIds: { ...state.loadingProfileIds, [userId]: false },
+      }));
+      throw err;
+    }
+  },
+
+  setRelationStatus: (userId, status) =>
+    set((state) => ({
+      relationStatusById: { ...state.relationStatusById, [userId]: status },
+    })),
+
   addFriend: (friendId) => {
-    const friend = demoProfiles.find((p) => p.id === friendId);
-    if (!friend) return;
+    const existing = get().profilesById[friendId] ?? get().profiles.find((p) => p.id === friendId);
+    if (!existing) return;
     const newFriend: Friendship = {
       id: `f-${Date.now()}`,
       user_id: 'me',
       friend_id: friendId,
-      status: 'accepted',
+      status: 'pending',
       created_at: new Date().toISOString(),
-      profile: friend,
+      profile: existing,
     };
     set((state) => ({
       friends: [newFriend, ...state.friends],
     }));
   },
+
   updateFriend: (id, status) =>
     set((state) => ({
       friends: state.friends.map((f) => (f.id === id ? { ...f, status } : f)),

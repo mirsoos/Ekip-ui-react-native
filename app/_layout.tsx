@@ -88,11 +88,17 @@ function MainLayout() {
   const { isDark } = useTheme();
   const isSheetOpen = useNotificationStore((s) => s.isSheetOpen);
   const closeSheet = useNotificationStore((s) => s.closeSheet);
+  const isHydrated = useAuthStore((s) => s.isHydrated);
+  const bootstrapSession = useAuthStore((s) => s.bootstrapSession);
   const [fontsLoaded] = useFonts({
     IranianSans: require('../assets/fonts/IranianSans.ttf'),
     'Iranian Sans': require('../assets/fonts/IranianSans.ttf'),
     IRANSans: require('../assets/fonts/IRANSans.ttf'),
   });
+
+  useEffect(() => {
+    void bootstrapSession();
+  }, [bootstrapSession]);
 
   const [isLoading, setIsLoading] = useState(true);
   const finishLoading = useCallback(() => setIsLoading(false), []);
@@ -123,7 +129,7 @@ function MainLayout() {
           <Loading
             minDuration={2000}
             onFinish={finishLoading}
-            canFinish={fontsLoaded || Platform.OS === 'web'}
+            canFinish={(fontsLoaded || Platform.OS === 'web') && isHydrated}
           />
         )}
       </View>

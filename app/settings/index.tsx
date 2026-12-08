@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { useRouter } from 'expo-router';
 import { SettingsScreen, SettingsHeader } from '@/src/features/settings';
 import { ScreenLayout } from '@/src/components/common/ScreenLayout';
@@ -9,9 +9,13 @@ import { useNotificationStore } from '@/src/store/notificationStore';
 export default function SettingsIndexRoute() {
   const router = useRouter();
   const { t } = useI18n();
-  const setAuthenticated = useAuthStore((s) => s.setAuthenticated);
-  const setOnboarded = useAuthStore((s) => s.setOnboarded);
+  const logout = useAuthStore((s) => s.logout);
   const openNotifications = useNotificationStore((s) => s.openSheet);
+
+  const handleSignOut = useCallback(async () => {
+    await logout();
+    router.replace('/auth');
+  }, [logout, router]);
 
   return (
     <ScreenLayout header={<SettingsHeader onBack={() => router.back()} title={t('settings.headerSettings')} />}>
@@ -26,11 +30,7 @@ export default function SettingsIndexRoute() {
         onOpenLocation={() => router.push('/settings/location')}
         onOpenChatTheme={() => router.push('/settings/chat-theme')}
         onOpenOnboarding={() => router.push('/onboarding')}
-        onSignOut={() => {
-          setAuthenticated(false);
-          setOnboarded(false);
-          router.replace('/auth');
-        }}
+        onSignOut={handleSignOut}
       />
     </ScreenLayout>
   );

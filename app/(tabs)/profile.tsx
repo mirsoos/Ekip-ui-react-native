@@ -23,10 +23,11 @@ export default function ProfileRoute() {
       }
     >
       <ProfileScreen
-        userId="me"
+        userId={me.id || 'me'}
         isOwnProfile={true}
         onBack={() => router.back()}
         onOpenGroup={(g) => router.push({ pathname: '/group/[id]', params: { id: g.id } })}
+        onOpenProfile={(uid) => router.push({ pathname: '/profile/[id]', params: { id: uid } })}
         onOpenSettings={() => router.push('/settings')}
         onOpenPersonalInfo={() => router.push('/settings/personal-info')}
         onOpenVerification={() => router.push('/settings/verification')}

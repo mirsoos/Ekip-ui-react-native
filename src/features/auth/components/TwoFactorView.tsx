@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, TextInput, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FrostedGlass } from '@/src/components/glass';
 import { LanguageSwitcherPill } from '@/src/components/common/LanguageSwitcherPill';
@@ -7,14 +7,21 @@ import { FloatingGlassHeader } from '@/src/components/common/FloatingGlassHeader
 import { Icons } from '@/src/lib/icons';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
+import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import { useAuthStore } from '@/src/store/authStore';
+import { authService, OtpPurpose } from '../services/authService';
+import type { OtpChallengeState } from '../screens/AuthScreen';
 
 export function TwoFactorView({
+  challenge,
   otp,
   setOtp,
   onBack,
   onComplete,
 }: {
+  challenge: OtpChallengeState;
   otp: string;
   setOtp: (val: string) => void;
   onBack: () => void;
@@ -22,7 +29,59 @@ export function TwoFactorView({
 }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
-  const { t, isRTL } = useI18n();
+  const { t, isRTL, language } = useI18n();
+  const { showToast } = useToast();
+  const completeAuth = useAuthStore((s) => s.completeAuth);
+
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isResending, setIsResending] = useState(false);
+  const [resendTimer, setResendTimer] = useState(challenge.retryAfterSeconds || 60);
+
+  useEffect(() => {
+    if (resendTimer <= 0) return;
+    const interval = setInterval(() => {
+      setResendTimer((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [resendTimer]);
+
+  const handleVerify = async () => {
+    if (otp.length < 6 || isVerifying) return;
+    setIsVerifying(true);
+    try {
+      const { profile } = await authService.loginWithOtp({
+        channel: challenge.channel,
+        identifier: challenge.identifier,
+        code: otp,
+      });
+      await completeAuth(profile, { isNewUser: false });
+      onComplete();
+    } catch (err) {
+      const parsed = parseGrpcError(err, language);
+      showToast(parsed.message, 'error');
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (resendTimer > 0 || isResending) return;
+    setIsResending(true);
+    try {
+      const res = await authService.requestOtp({
+        purpose: OtpPurpose.LOGIN,
+        channel: challenge.channel,
+        identifier: challenge.identifier,
+      });
+      setResendTimer(res.retryAfterSeconds || 60);
+      showToast(isRTL ? 'کد تایید مجدداً ارسال شد.' : 'Verification code resent.', 'success');
+    } catch (err) {
+      const parsed = parseGrpcError(err, language);
+      showToast(parsed.message, 'error');
+    } finally {
+      setIsResending(false);
+    }
+  };
 
   return (
     <View
@@ -37,7 +96,7 @@ export function TwoFactorView({
       <FloatingGlassHeader
         animated
         onBack={onBack}
-        title={isRTL ? 'تأیید دو مرحله‌ای' : 'Two-Factor Auth'}
+        title={isRTL ? 'تایید کد ورود' : 'Verify Login Code'}
         trailing={<LanguageSwitcherPill />}
       />
 
@@ -54,7 +113,7 @@ export function TwoFactorView({
         {t('auth.2faTitle')}
       </Text>
       <Text style={[styles.subtitle, { color: colors.textSecondary, textAlign: 'center' }]}>
-        {t('auth.2faSubtitle')}
+        {`${t('auth.2faSubtitle')} (${challenge.identifier})`}
       </Text>
 
       <View style={styles.inputWrap}>
@@ -88,17 +147,16 @@ export function TwoFactorView({
       <View style={styles.btnWrap}>
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={onComplete}
-          disabled={otp.length < 6}
+          onPress={handleVerify}
+          disabled={otp.length < 6 || isVerifying}
           style={[
             styles.verifyButton,
             {
               borderColor: colors.glassBorderStrong,
-              opacity: otp.length < 6 ? 0.45 : 1,
+              opacity: otp.length < 6 || isVerifying ? 0.45 : 1,
             },
           ]}
         >
-          {/* 360° Frosted Glass */}
           <FrostedGlass
             borderRadius={36}
             marginWidth={16}
@@ -108,10 +166,32 @@ export function TwoFactorView({
             style={StyleSheet.absoluteFill}
           />
           <View style={styles.buttonContent}>
-            <Text style={[styles.verifyText, { color: colors.textPrimary }]}>
-              {t('auth.verify')}
-            </Text>
+            {isVerifying ? (
+              <ActivityIndicator size="small" color={colors.textPrimary} />
+            ) : (
+              <Text style={[styles.verifyText, { color: colors.textPrimary }]}>
+                {t('auth.verify')}
+              </Text>
+            )}
           </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.7}
+          disabled={resendTimer > 0 || isResending}
+          onPress={handleResend}
+          style={styles.resendBtn}
+        >
+          <Text
+            style={[
+              styles.resendText,
+              { color: resendTimer > 0 ? colors.textTertiary : colors.textPrimary },
+            ]}
+          >
+            {resendTimer > 0
+              ? `${t('auth.resendCode')} (${resendTimer}s)`
+              : t('auth.resendCode')}
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -197,5 +277,14 @@ const styles = StyleSheet.create({
   verifyText: {
     fontSize: 16,
     fontWeight: '700',
+  },
+  resendBtn: {
+    alignSelf: 'center',
+    marginTop: 16,
+    paddingVertical: 6,
+  },
+  resendText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

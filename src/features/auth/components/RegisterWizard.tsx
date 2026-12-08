@@ -1,7 +1,15 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform, Image } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Platform,
+  Image,
+  ActivityIndicator,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import { GlassInput, GlassCard, FrostedGlass } from '@/src/components/glass';
 import { StepProgressBar } from '@/src/components/common/StepProgressBar';
@@ -10,11 +18,25 @@ import { LanguageSwitcherPill } from '@/src/components/common/LanguageSwitcherPi
 import { Icons } from '@/src/lib/icons';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
-import { useAppData } from '@/src/lib/appData';
+import { useToast } from '@/src/lib/ToastContext';
 import { allInterests } from '@/src/lib/demoData';
-import { HEADER_METRICS, getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import { useAuthStore } from '@/src/store/authStore';
+import {
+  authService,
+  OtpChannel,
+  UserGenderCode,
+  type LocalMediaFile,
+  type OAuthPrefillData,
+  type OtpChannelValue,
+  type UserGenderValue,
+} from '../services/authService';
+import { CityPickerSheet, type SelectedCity } from './CityPickerSheet';
+import { VerifyContactSheet } from './VerifyContactSheet';
+import { RegisterPreviewCard } from './RegisterPreviewCard';
 
-const totalSteps = 4;
+const TOTAL_STEPS = 4;
 
 const MOOD_EMOJIS = [
   '🔥', '☕', '🎲', '🏕️', '🍕', '🎉',
@@ -22,110 +44,200 @@ const MOOD_EMOJIS = [
   '🏖️', '🎮', '🍿', '💡', '🎨', '🚲',
 ];
 
+function normalizeBirthDateInput(raw: string): string {
+  const ascii = raw
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\//g, '-')
+    .trim();
+  return ascii;
+}
+
+function isValidAdultBirthDate(isoDate: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return false;
+  }
+  const now = new Date();
+  let age = now.getUTCFullYear() - year;
+  if (now.getUTCMonth() + 1 < month || (now.getUTCMonth() + 1 === month && now.getUTCDate() < day)) {
+    age -= 1;
+  }
+  return age >= 18 && age <= 110;
+}
+
 export function RegisterWizardComponent({
+  oauthPrefill,
   onBack,
   onComplete,
 }: {
+  oauthPrefill?: OAuthPrefillData | null;
   onBack: () => void;
   onComplete: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
-  const { t, isRTL } = useI18n();
-  const { updateMe } = useAppData();
+  const { t, isRTL, language } = useI18n();
+  const { showToast } = useToast();
+  const completeAuth = useAuthStore((s) => s.completeAuth);
+
+  const isOAuthMode = Boolean(oauthPrefill?.registrationToken);
 
   const [step, setStep] = useState(0);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Step 0: Real User Avatar & Credentials
-  const [selectedAvatar, setSelectedAvatar] = useState<string | null>(null);
+  // Step 0: Avatar & Account Credentials
+  const [selectedAvatar, setSelectedAvatar] = useState<LocalMediaFile | null>(null);
+  const [firstName, setFirstName] = useState(oauthPrefill?.prefillFirstName ?? '');
+  const [lastName, setLastName] = useState(oauthPrefill?.prefillLastName ?? '');
   const [username, setUsername] = useState('');
+  const [email, setEmail] = useState(oauthPrefill?.prefillEmail ?? '');
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [verifiedContact, setVerifiedContact] = useState<string | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<{ channel: OtpChannelValue; identifier: string } | null>(null);
 
-  // Step 1: Info & Location
-  const [age, setAge] = useState('');
+  // Step 1: Personal Details & Location
+  const [gender, setGender] = useState<UserGenderValue>(UserGenderCode.MALE);
   const [birthDate, setBirthDate] = useState('');
-  const [city, setCity] = useState(isRTL ? 'تهران - سعادت‌آباد' : 'Tehran - Saadat Abad');
+  const [selectedCity, setSelectedCity] = useState<SelectedCity | null>(null);
+  const [citySheetOpen, setCitySheetOpen] = useState(false);
   const [job, setJob] = useState('');
   const [isSearchable, setIsSearchable] = useState(true);
 
-  // Step 2: Mood (Emoji only)
+  // Step 2: Mood Emoji
   const [selectedMood, setSelectedMood] = useState('🔥');
 
-  // Step 3: Interests, Real Custom Banner & Confirmation
+  // Step 3: Interests, Banner & Confirmation
   const [selectedInterests, setSelectedInterests] = useState<string[]>([
     allInterests[0] || 'کافه‌گردی',
     allInterests[1] || 'بوردگیم',
   ]);
-  const [bannerUrl, setBannerUrl] = useState<string | null>(null);
+  const [bannerFile, setBannerFile] = useState<LocalMediaFile | null>(null);
   const [acceptTerms, setAcceptTerms] = useState(true);
 
-  const pickAvatar = async () => {
+  const pickImage = async (aspect: [number, number], onPicked: (file: LocalMediaFile) => void) => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
-        aspect: [1, 1],
+        aspect,
         quality: 0.85,
       });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        setSelectedAvatar(result.assets[0].uri);
+      const asset = !result.canceled ? result.assets?.[0] : undefined;
+      if (asset?.uri) {
+        onPicked({
+          uri: asset.uri,
+          mimeType: asset.mimeType,
+          fileName: asset.fileName,
+        });
       }
-    } catch (err) {
-      console.warn('Failed to pick avatar image:', err);
-    }
-  };
-
-  const pickBanner = async () => {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [16, 9],
-        quality: 0.85,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        setBannerUrl(result.assets[0].uri);
-      }
-    } catch (err) {
-      console.warn('Failed to pick banner image:', err);
+    } catch {
+      showToast(isRTL ? 'انتخاب تصویر ناموفق بود.' : 'Failed to pick image.', 'error');
     }
   };
 
   const toggleInterest = (interest: string) => {
     setSelectedInterests((prev) =>
-      prev.includes(interest)
-        ? prev.filter((item) => item !== interest)
-        : [...prev, interest]
+      prev.includes(interest) ? prev.filter((item) => item !== interest) : [...prev, interest]
     );
   };
 
+  const normalizedBirthDate = normalizeBirthDateInput(birthDate);
+  const hasContactMethod = email.trim().includes('@') || phoneNumber.trim().length >= 7;
+
   const canProceed = () => {
-    if (step === 0) return username.trim().length >= 3 && password.length >= 6;
-    if (step === 1) return age.trim().length > 0 && city.trim().length > 0;
+    if (step === 0) {
+      const baseValid =
+        firstName.trim().length > 0 &&
+        lastName.trim().length > 0 &&
+        username.trim().length >= 3;
+      if (isOAuthMode) {
+        return baseValid;
+      }
+      return baseValid && password.length >= 8 && hasContactMethod;
+    }
+    if (step === 1) {
+      return isValidAdultBirthDate(normalizedBirthDate);
+    }
     if (step === 2) return Boolean(selectedMood);
-    if (step === 3) return selectedInterests.length >= 1 && acceptTerms;
+    if (step === 3) return selectedInterests.length >= 1 && acceptTerms && !isSubmitting;
     return true;
   };
 
-  const handleNext = () => {
-    if (step < totalSteps - 1) {
-      setStep(step + 1);
-    } else {
-      updateMe({
-        username: username.trim(),
-        avatar_url: selectedAvatar || 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=256&h=256&fit=crop',
-        banner_url: bannerUrl,
-        age: parseInt(age, 10) || null,
-        city: city.trim() || null,
-        job: job.trim() || null,
-        interests: selectedInterests,
-        mood: selectedMood,
-      });
+  const handleSubmitRegistration = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const { profile } = isOAuthMode && oauthPrefill
+        ? await authService.completeOAuthRegistration({
+            registrationToken: oauthPrefill.registrationToken,
+            username,
+            firstName,
+            lastName,
+            userGender: gender,
+            birthDate: normalizedBirthDate,
+            phoneNumber: phoneNumber.trim() || undefined,
+            cityId: selectedCity?.id,
+            cityLabel: selectedCity?.label,
+            referralCode: inviteCode.trim() || undefined,
+            jobTitle: job.trim() || undefined,
+            moodEmoji: selectedMood,
+            interests: selectedInterests,
+            avatarFile: selectedAvatar,
+            bannerFile,
+          })
+        : await authService.registerUser({
+            username,
+            password,
+            firstName,
+            lastName,
+            userGender: gender,
+            birthDate: normalizedBirthDate,
+            email: email.trim() || undefined,
+            phoneNumber: phoneNumber.trim() || undefined,
+            cityId: selectedCity?.id,
+            cityLabel: selectedCity?.label,
+            referralCode: inviteCode.trim() || undefined,
+            jobTitle: job.trim() || undefined,
+            moodEmoji: selectedMood,
+            interests: selectedInterests,
+            avatarFile: selectedAvatar,
+            bannerFile,
+          });
+
+      const hydratedProfile = {
+        ...profile,
+        avatar_url: profile.avatar_url ?? selectedAvatar?.uri ?? null,
+        banner_url: profile.banner_url ?? bannerFile?.uri ?? null,
+      };
+      await completeAuth(hydratedProfile, { isNewUser: true });
       onComplete();
+    } catch (err) {
+      const parsed = parseGrpcError(err, language);
+      showToast(parsed.message, 'error');
+    } finally {
+      setIsSubmitting(false);
     }
+  };
+
+  const handleNext = () => {
+    if (step < TOTAL_STEPS - 1) {
+      setStep(step + 1);
+      return;
+    }
+    void handleSubmitRegistration();
   };
 
   const handlePrev = () => {
@@ -133,7 +245,7 @@ export function RegisterWizardComponent({
     else setStep(step - 1);
   };
 
-  const isFinal = step === totalSteps - 1;
+  const isFinal = step === TOTAL_STEPS - 1;
   const NextIcon = isFinal ? Icons.Check : isRTL ? Icons.ArrowLeft : Icons.ArrowRight;
 
   return (
@@ -144,7 +256,7 @@ export function RegisterWizardComponent({
         trailing={<LanguageSwitcherPill style={{ zIndex: 10 }} />}
       >
         <View style={{ marginHorizontal: 8 }}>
-          <StepProgressBar currentStep={step} totalSteps={totalSteps} />
+          <StepProgressBar currentStep={step} totalSteps={TOTAL_STEPS} />
         </View>
       </FloatingGlassHeader>
 
@@ -161,7 +273,6 @@ export function RegisterWizardComponent({
           },
         ]}
       >
-        {/* STEP 0: عکس و حساب کاربری */}
         {step === 0 && (
           <View key={0} className="animate-raise" style={{ gap: 16 }}>
             <View>
@@ -170,16 +281,15 @@ export function RegisterWizardComponent({
               </Text>
               <Text style={[styles.subtitle, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
                 {isRTL
-                  ? 'عکس پروفایل، نام کاربری اختصاصی و رمز عبور خود را وارد کنید.'
-                  : 'Set your profile photo, unique username, and password.'}
+                  ? 'مشخصات حساب، راه‌های ارتباطی و رمز عبور خود را وارد کنید.'
+                  : 'Enter your name, username, contact info, and password.'}
               </Text>
             </View>
 
-            {/* Single Prominent Avatar with Camera/Gallery Upload Button */}
             <View style={styles.avatarSection}>
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={pickAvatar}
+                onPress={() => pickImage([1, 1], setSelectedAvatar)}
                 style={[
                   styles.avatarHeroWrapper,
                   !selectedAvatar && {
@@ -190,7 +300,7 @@ export function RegisterWizardComponent({
                 ]}
               >
                 {selectedAvatar ? (
-                  <Image source={{ uri: selectedAvatar }} style={styles.avatarHeroImg} />
+                  <Image source={{ uri: selectedAvatar.uri }} style={styles.avatarHeroImg} />
                 ) : (
                   <View style={styles.avatarPlaceholder}>
                     <Icons.User size={38} color={colors.textTertiary} strokeWidth={1.8} />
@@ -211,13 +321,35 @@ export function RegisterWizardComponent({
               </TouchableOpacity>
               <Text style={[styles.avatarHint, { color: colors.textSecondary }]}>
                 {selectedAvatar
-                  ? (isRTL ? 'برای تغییر عکس پروفایل لمس کنید' : 'Tap to change profile picture')
-                  : (isRTL ? 'برای انتخاب عکس از گالری لمس کنید' : 'Tap to choose photo from gallery')}
+                  ? isRTL
+                    ? 'برای تغییر عکس پروفایل لمس کنید'
+                    : 'Tap to change profile picture'
+                  : isRTL
+                    ? 'برای انتخاب عکس از گالری لمس کنید'
+                    : 'Tap to choose photo from gallery'}
               </Text>
             </View>
 
-            {/* Inputs */}
             <View style={{ gap: 12 }}>
+              <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <GlassInput
+                    icon="User"
+                    placeholder={isRTL ? 'نام' : 'First Name'}
+                    value={firstName}
+                    onChangeText={setFirstName}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <GlassInput
+                    icon="User"
+                    placeholder={isRTL ? 'نام خانوادگی' : 'Last Name'}
+                    value={lastName}
+                    onChangeText={setLastName}
+                  />
+                </View>
+              </View>
+
               <GlassInput
                 icon="User"
                 placeholder={isRTL ? 'نام کاربری (مثال: alex_8)' : 'Username (e.g. alex_8)'}
@@ -225,13 +357,82 @@ export function RegisterWizardComponent({
                 onChangeText={setUsername}
                 autoCapitalize="none"
               />
+
               <GlassInput
-                icon="Lock"
-                placeholder={isRTL ? 'رمز عبور (حداقل ۶ کاراکتر)' : 'Password (min 6 characters)'}
-                value={password}
-                onChangeText={setPassword}
-                secure
+                icon="Phone"
+                placeholder={isRTL ? 'شماره موبایل (مثال: +98912...)' : 'Phone Number (+98912...)'}
+                value={phoneNumber}
+                onChangeText={setPhoneNumber}
+                keyboardType="phone-pad"
               />
+
+              {phoneNumber.trim().length >= 7 && (
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() =>
+                    setVerifyTarget({ channel: OtpChannel.SMS, identifier: phoneNumber.trim() })
+                  }
+                  style={[styles.verifyBadgeBtn, { alignSelf: isRTL ? 'flex-start' : 'flex-end' }]}
+                >
+                  <Text style={styles.verifyBadgeText}>
+                    {verifiedContact === phoneNumber.trim()
+                      ? isRTL
+                        ? '✓ شماره تایید شد'
+                        : '✓ Phone verified'
+                      : isRTL
+                        ? 'تایید شماره با کد پیامکی (OTP)'
+                        : 'Verify phone with OTP'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {!isOAuthMode ? (
+                <>
+                  <GlassInput
+                    icon="Mail"
+                    placeholder={isRTL ? 'ایمیل (اختیاری اگر موبایل وارد کردید)' : 'Email (optional if phone set)'}
+                    value={email}
+                    onChangeText={setEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                  />
+                  {email.trim().includes('@') && (
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={() =>
+                        setVerifyTarget({ channel: OtpChannel.EMAIL, identifier: email.trim() })
+                      }
+                      style={[styles.verifyBadgeBtn, { alignSelf: isRTL ? 'flex-start' : 'flex-end' }]}
+                    >
+                      <Text style={styles.verifyBadgeText}>
+                        {verifiedContact === email.trim()
+                          ? isRTL
+                            ? '✓ ایمیل تایید شد'
+                            : '✓ Email verified'
+                          : isRTL
+                            ? 'تایید ایمیل با کد (OTP)'
+                            : 'Verify email with OTP'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  <GlassInput
+                    icon="Lock"
+                    placeholder={isRTL ? 'رمز عبور (حداقل ۸ کاراکتر)' : 'Password (min 8 characters)'}
+                    value={password}
+                    onChangeText={setPassword}
+                    secure
+                  />
+                </>
+              ) : (
+                oauthPrefill?.prefillEmail ? (
+                  <Text style={[styles.oauthEmailHint, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
+                    {isRTL
+                      ? `متصل به گوگل: ${oauthPrefill.prefillEmail}`
+                      : `Linked Google: ${oauthPrefill.prefillEmail}`}
+                  </Text>
+                ) : null
+              )}
+
               <GlassInput
                 icon="Sparkles"
                 placeholder={isRTL ? 'کد دعوت (اختیاری)' : 'Invite Code (Optional)'}
@@ -243,7 +444,6 @@ export function RegisterWizardComponent({
           </View>
         )}
 
-        {/* STEP 1: مشخصات و موقعیت */}
         {step === 1 && (
           <View key={1} className="animate-raise" style={{ gap: 16 }}>
             <View>
@@ -252,38 +452,93 @@ export function RegisterWizardComponent({
               </Text>
               <Text style={[styles.subtitle, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
                 {isRTL
-                  ? 'سن، تاریخ تولد، شهر سکونت و شغل خود را مشخص کنید.'
-                  : 'Enter your age, birth date, city, and occupation.'}
+                  ? 'جنسیت، تاریخ تولد میلادی (حداقل ۱۸ سال)، شهر و شغل خود را وارد کنید.'
+                  : 'Select your gender, birth date (18+), city, and occupation.'}
               </Text>
             </View>
 
-            <View style={{ gap: 12 }}>
-              <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <GlassInput
-                    icon="Calendar"
-                    placeholder={isRTL ? 'سن (مثال: ۲۴)' : 'Age (e.g. 24)'}
-                    value={age}
-                    onChangeText={setAge}
-                    keyboardType="numeric"
-                  />
-                </View>
-                <View style={{ flex: 1.3 }}>
-                  <GlassInput
-                    icon="Clock"
-                    placeholder={isRTL ? 'تاریخ تولد (مثال: ۱۳۷۸/۰۵)' : 'Birth Date (YYYY/MM)'}
-                    value={birthDate}
-                    onChangeText={setBirthDate}
-                  />
-                </View>
+            <View style={{ gap: 8 }}>
+              <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
+                {isRTL ? 'جنسیت' : 'Gender'}
+              </Text>
+              <View style={[styles.genderRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                {[
+                  { value: UserGenderCode.MALE, label: isRTL ? 'آقا' : 'Male' },
+                  { value: UserGenderCode.FEMALE, label: isRTL ? 'خانم' : 'Female' },
+                  { value: UserGenderCode.OTHER, label: isRTL ? 'سایر' : 'Other' },
+                ].map((opt) => {
+                  const selected = gender === opt.value;
+                  return (
+                    <TouchableOpacity
+                      key={opt.value}
+                      activeOpacity={0.8}
+                      onPress={() => setGender(opt.value)}
+                      style={[
+                        styles.genderChip,
+                        {
+                          backgroundColor: selected ? 'rgba(236,72,153,0.2)' : colors.glassThinBg,
+                          borderColor: selected ? '#ec4899' : colors.glassBorder,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: selected ? '#f472b6' : colors.textSecondary,
+                          fontWeight: selected ? '700' : '500',
+                          fontSize: 13,
+                        }}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
+            </View>
 
+            <View style={{ gap: 12 }}>
               <GlassInput
-                icon="MapPin"
-                placeholder={isRTL ? 'شهر و منطقه سکونت' : 'City & District'}
-                value={city}
-                onChangeText={setCity}
+                icon="Calendar"
+                placeholder={isRTL ? 'تاریخ تولد (YYYY-MM-DD مثال: 1999-05-14)' : 'Birth Date (YYYY-MM-DD)'}
+                value={birthDate}
+                onChangeText={setBirthDate}
+                keyboardType="default"
               />
+              {birthDate.trim().length > 0 && !isValidAdultBirthDate(normalizedBirthDate) && (
+                <Text style={[styles.validationHint, { textAlign: isRTL ? 'right' : 'left' }]}>
+                  {isRTL
+                    ? 'فرمت صحیح: YYYY-MM-DD و حداقل سن ۱۸ سال'
+                    : 'Use YYYY-MM-DD format (minimum age 18)'}
+                </Text>
+              )}
+
+              <TouchableOpacity activeOpacity={0.82} onPress={() => setCitySheetOpen(true)}>
+                <GlassCard variant="thin" style={styles.citySelectorCard}>
+                  <View style={[styles.citySelectorRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                    <Icons.MapPin size={18} color="#ec4899" />
+                    <Text
+                      style={[
+                        styles.citySelectorText,
+                        {
+                          color: selectedCity ? colors.textPrimary : colors.textTertiary,
+                          textAlign: isRTL ? 'right' : 'left',
+                        },
+                      ]}
+                    >
+                      {selectedCity
+                        ? selectedCity.label
+                        : isRTL
+                          ? 'انتخاب شهر از فهرست (اختیاری)'
+                          : 'Choose city from list (Optional)'}
+                    </Text>
+                    <Icons.ChevronRight
+                      size={16}
+                      color={colors.textTertiary}
+                      style={isRTL ? { transform: [{ rotate: '180deg' }] } : undefined}
+                    />
+                  </View>
+                </GlassCard>
+              </TouchableOpacity>
 
               <GlassInput
                 icon="Briefcase"
@@ -293,11 +548,7 @@ export function RegisterWizardComponent({
               />
             </View>
 
-            {/* Checkbox: Searchable */}
-            <TouchableOpacity
-              activeOpacity={0.82}
-              onPress={() => setIsSearchable(!isSearchable)}
-            >
+            <TouchableOpacity activeOpacity={0.82} onPress={() => setIsSearchable(!isSearchable)}>
               <GlassCard
                 variant="thin"
                 style={[
@@ -346,7 +597,6 @@ export function RegisterWizardComponent({
           </View>
         )}
 
-        {/* STEP 2: مود و حس‌وحال (Emoji-only Mood Selector) */}
         {step === 2 && (
           <View key={2} className="animate-raise" style={{ gap: 16 }}>
             <View>
@@ -360,12 +610,10 @@ export function RegisterWizardComponent({
               </Text>
             </View>
 
-            {/* Selected Mood Hero Display */}
             <View style={styles.selectedMoodBanner}>
               <Text style={styles.selectedMoodBigEmoji}>{selectedMood}</Text>
             </View>
 
-            {/* Pure Emoji Grid */}
             <View style={styles.emojiGrid}>
               {MOOD_EMOJIS.map((emoji) => {
                 const isSelected = selectedMood === emoji;
@@ -390,7 +638,6 @@ export function RegisterWizardComponent({
           </View>
         )}
 
-        {/* STEP 3: علایق، بنر و پیش‌نمایش پروفایل */}
         {step === 3 && (
           <View key={3} className="animate-raise" style={{ gap: 16 }}>
             <View>
@@ -404,7 +651,6 @@ export function RegisterWizardComponent({
               </Text>
             </View>
 
-            {/* Interests Chips Selector */}
             <View style={{ gap: 8 }}>
               <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
                 {isRTL ? 'علایق و سرگرمی‌ها (حداقل ۱ مورد)' : 'Interests & Activities (pick at least 1)'}
@@ -442,139 +688,21 @@ export function RegisterWizardComponent({
               </View>
             </View>
 
-            {/* Profile Preview Card with Banner (matching ProfileScreen.tsx) */}
-            <View style={{ marginTop: 8 }}>
-              <View style={[styles.previewSectionHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                <Text style={[styles.fieldLabel, { color: colors.textSecondary, marginBottom: 0 }]}>
-                  {isRTL ? 'پیش‌نمایش پروفایل شما' : 'Profile Preview'}
-                </Text>
+            <RegisterPreviewCard
+              username={username}
+              firstName={firstName}
+              lastName={lastName}
+              cityLabel={selectedCity?.label ?? ''}
+              job={job}
+              birthDate={normalizedBirthDate}
+              selectedAvatar={selectedAvatar?.uri ?? null}
+              bannerUrl={bannerFile?.uri ?? null}
+              selectedMood={selectedMood}
+              selectedInterestsCount={selectedInterests.length}
+              onPickAvatar={() => pickImage([1, 1], setSelectedAvatar)}
+              onPickBanner={() => pickImage([16, 9], setBannerFile)}
+            />
 
-                {/* Button to Add/Change Banner */}
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={pickBanner}
-                  style={[
-                    styles.bannerActionBtn,
-                    {
-                      borderColor: colors.glassBorderStrong,
-                      backgroundColor: colors.glassThinBg,
-                      flexDirection: isRTL ? 'row-reverse' : 'row',
-                    },
-                  ]}
-                >
-                  <Icons.Image size={14} color="#f472b6" style={{ marginHorizontal: 4 }} />
-                  <Text style={[styles.bannerActionText, { color: colors.textPrimary }]}>
-                    {bannerUrl
-                      ? (isRTL ? 'تغییر بنر' : 'Change Banner')
-                      : (isRTL ? 'انتخاب بنر از گالری' : 'Pick Banner')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              <GlassCard variant="thick" style={styles.previewCard}>
-                {/* Banner Area */}
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={pickBanner}
-                  style={styles.previewBannerWrap}
-                >
-                  {bannerUrl ? (
-                    <>
-                      <Image source={{ uri: bannerUrl }} style={styles.previewBannerImg} />
-                      <LinearGradient
-                        colors={['rgba(0,0,0,0.15)', 'transparent', 'rgba(0,0,0,0.65)']}
-                        style={StyleSheet.absoluteFill}
-                      />
-                      <View style={styles.bannerOverlayPill}>
-                        <Icons.Image size={12} color="#ffffff" />
-                        <Text style={styles.bannerOverlayPillText}>
-                          {isRTL ? 'تغییر کاور' : 'Change Cover'}
-                        </Text>
-                      </View>
-                    </>
-                  ) : (
-                    <View
-                      style={[
-                        styles.previewBannerImg,
-                        styles.bannerEmptyWrap,
-                        { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)' },
-                      ]}
-                    >
-                      <Icons.Image size={20} color={colors.textTertiary} />
-                      <Text style={[styles.bannerEmptyText, { color: colors.textTertiary }]}>
-                        {isRTL ? 'انتخاب تصویر بنر از گالری (اختیاری)' : 'Add Banner from Gallery (Optional)'}
-                      </Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-
-                {/* Avatar overlapping banner bottom */}
-                <View style={[styles.previewAvatarOverlap, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    onPress={pickAvatar}
-                    style={styles.previewAvatarBtn}
-                  >
-                    {selectedAvatar ? (
-                      <Image source={{ uri: selectedAvatar }} style={styles.previewAvatar} />
-                    ) : (
-                      <View
-                        style={[
-                          styles.previewAvatar,
-                          styles.previewAvatarPlaceholder,
-                          { backgroundColor: colors.glassThinBg },
-                        ]}
-                      >
-                        <Icons.User size={26} color={colors.textTertiary} strokeWidth={1.8} />
-                      </View>
-                    )}
-                    <View
-                      style={[
-                        styles.previewAvatarEditDot,
-                        { backgroundColor: '#ec4899', borderColor: colors.bgCanvas },
-                      ]}
-                    >
-                      <Icons.Camera size={11} color="#ffffff" strokeWidth={2.4} />
-                    </View>
-                  </TouchableOpacity>
-                  <View style={{ flex: 1, marginHorizontal: 12, justifyContent: 'flex-end', paddingBottom: 4 }}>
-                    <Text
-                      style={[
-                        styles.previewUsername,
-                        { color: colors.textPrimary, textAlign: isRTL ? 'right' : 'left' },
-                      ]}
-                    >
-                      @{username || 'username'}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.previewMeta,
-                        { color: colors.textTertiary, textAlign: isRTL ? 'right' : 'left' },
-                      ]}
-                    >
-                      {city} {job ? `· ${job}` : ''} {age ? `· ${age} سال` : ''}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Badges: Mood Emoji + Selected Interests */}
-                <View style={[styles.previewBadgeRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                  <View style={[styles.previewBadgePill, { backgroundColor: 'rgba(236,72,153,0.18)' }]}>
-                    <Text style={{ fontSize: 14 }}>{selectedMood}</Text>
-                    <Text style={[styles.previewBadgeText, { color: '#ec4899', marginHorizontal: 4 }]}>
-                      {isRTL ? 'مود انتخابی' : 'Active Vibe'}
-                    </Text>
-                  </View>
-                  <View style={[styles.previewBadgePill, { backgroundColor: colors.glassThinBg }]}>
-                    <Text style={[styles.previewBadgeText, { color: colors.textSecondary }]}>
-                      {selectedInterests.length} {isRTL ? 'علاقه انتخابی' : 'selected interests'}
-                    </Text>
-                  </View>
-                </View>
-              </GlassCard>
-            </View>
-
-            {/* Terms checkbox */}
             <TouchableOpacity
               activeOpacity={0.8}
               onPress={() => setAcceptTerms(!acceptTerms)}
@@ -606,7 +734,6 @@ export function RegisterWizardComponent({
         )}
       </ScrollView>
 
-      {/* 360° Liquid Glass Continue Button */}
       <View
         style={[
           styles.footerWrap,
@@ -637,21 +764,48 @@ export function RegisterWizardComponent({
             style={StyleSheet.absoluteFill}
           />
           <View style={styles.buttonContent}>
-            <Text style={[styles.continueText, { color: colors.textPrimary }]}>
-              {isFinal ? (isRTL ? 'ثبت‌نام و ورود به برنامه' : 'Complete & Enter App') : t('create.continue')}
-            </Text>
-            <NextIcon
-              size={18}
-              color={colors.textPrimary}
-              strokeWidth={2.4}
-              style={{
-                position: 'absolute',
-                ...(isRTL ? { left: 22 } : { right: 22 }),
-              }}
-            />
+            {isSubmitting ? (
+              <ActivityIndicator size="small" color={colors.textPrimary} />
+            ) : (
+              <>
+                <Text style={[styles.continueText, { color: colors.textPrimary }]}>
+                  {isFinal
+                    ? isRTL
+                      ? 'ثبت‌نام و ورود به برنامه'
+                      : 'Complete & Enter App'
+                    : t('create.continue')}
+                </Text>
+                <NextIcon
+                  size={18}
+                  color={colors.textPrimary}
+                  strokeWidth={2.4}
+                  style={{
+                    position: 'absolute',
+                    ...(isRTL ? { left: 22 } : { right: 22 }),
+                  }}
+                />
+              </>
+            )}
           </View>
         </TouchableOpacity>
       </View>
+
+      <CityPickerSheet
+        open={citySheetOpen}
+        selectedCityId={selectedCity?.id ?? null}
+        onSelect={setSelectedCity}
+        onClose={() => setCitySheetOpen(false)}
+      />
+
+      {verifyTarget && (
+        <VerifyContactSheet
+          open={Boolean(verifyTarget)}
+          channel={verifyTarget.channel}
+          identifier={verifyTarget.identifier}
+          onVerified={({ identifier }) => setVerifiedContact(identifier)}
+          onClose={() => setVerifyTarget(null)}
+        />
+      )}
     </View>
   );
 }
@@ -659,40 +813,6 @@ export function RegisterWizardComponent({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  headerOuter: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: HEADER_METRICS.marginHorizontal,
-    zIndex: 900,
-  },
-  headerContainer: {
-    position: 'relative',
-    height: HEADER_METRICS.pillHeight,
-    borderRadius: 28,
-    borderWidth: 1,
-    paddingVertical: HEADER_METRICS.paddingVertical,
-    paddingHorizontal: HEADER_METRICS.paddingHorizontal,
-    flexDirection: 'row',
-    alignItems: 'center',
-    ...(Platform.OS === 'ios'
-      ? {
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 12 },
-          shadowOpacity: 0.35,
-          shadowRadius: 24,
-        }
-      : Platform.OS === 'android'
-      ? { elevation: 0 }
-      : {
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 12 },
-          shadowOpacity: 0.35,
-          shadowRadius: 24,
-          elevation: 10,
-        }),
   },
   container: {
     paddingHorizontal: 20,
@@ -713,7 +833,7 @@ const styles = StyleSheet.create({
   fieldLabel: {
     fontSize: 12,
     fontWeight: '700',
-    marginBottom: 8,
+    marginBottom: 4,
   },
   avatarSection: {
     alignItems: 'center',
@@ -759,6 +879,53 @@ const styles = StyleSheet.create({
   avatarHint: {
     fontSize: 12,
     marginTop: 10,
+    fontWeight: '600',
+  },
+  verifyBadgeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+  },
+  verifyBadgeText: {
+    color: '#10b981',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  oauthEmailHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    paddingHorizontal: 4,
+  },
+  genderRow: {
+    gap: 8,
+  },
+  genderChip: {
+    flex: 1,
+    height: 42,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  validationHint: {
+    color: '#f59e0b',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: -6,
+  },
+  citySelectorCard: {
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  citySelectorRow: {
+    alignItems: 'center',
+    gap: 10,
+  },
+  citySelectorText: {
+    flex: 1,
+    fontSize: 14,
     fontWeight: '600',
   },
   searchableCard: {
@@ -838,127 +1005,6 @@ const styles = StyleSheet.create({
   },
   chipText: {
     fontSize: 12,
-  },
-  previewSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  bannerActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  bannerActionText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  previewCard: {
-    borderRadius: 24,
-    overflow: 'hidden',
-    padding: 0,
-  },
-  previewBannerWrap: {
-    position: 'relative',
-    height: 100,
-    width: '100%',
-  },
-  previewBannerImg: {
-    width: '100%',
-    height: '100%',
-  },
-  bannerEmptyWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    gap: 6,
-  },
-  bannerEmptyText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  bannerOverlayPill: {
-    position: 'absolute',
-    bottom: 8,
-    right: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-  },
-  bannerOverlayPillText: {
-    color: '#ffffff',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  previewAvatarOverlap: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    paddingHorizontal: 14,
-    marginTop: -30,
-    zIndex: 10,
-  },
-  previewAvatarBtn: {
-    position: 'relative',
-  },
-  previewAvatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 22,
-    borderWidth: 2,
-    borderColor: '#ec4899',
-  },
-  previewAvatarPlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  previewAvatarEditDot: {
-    position: 'absolute',
-    bottom: -2,
-    right: -2,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-  },
-  previewUsername: {
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  previewMeta: {
-    fontSize: 11,
-    marginTop: 2,
-  },
-  previewBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.1)',
-  },
-  previewBadgePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 10,
-  },
-  previewBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
   },
   termsRow: {
     flexDirection: 'row',

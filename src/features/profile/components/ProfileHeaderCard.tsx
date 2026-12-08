@@ -8,11 +8,13 @@ import { getIcon } from '@/src/lib/icons';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import type { Profile } from '@/src/types/database';
+import { ViewerRelationStatusGrpc } from '../services/profileService';
 
 export const ProfileHeaderCard = React.memo(function ProfileHeaderCard({
   profile,
   isOwnProfile,
   isFriend,
+  relationStatus,
   onAddFriend,
   onOpenActions,
   onOpenVerification,
@@ -21,6 +23,7 @@ export const ProfileHeaderCard = React.memo(function ProfileHeaderCard({
   profile: Profile;
   isOwnProfile: boolean;
   isFriend: boolean;
+  relationStatus?: ViewerRelationStatusGrpc;
   onAddFriend?: () => void;
   onOpenActions?: () => void;
   onOpenVerification?: () => void;
@@ -77,9 +80,36 @@ export const ProfileHeaderCard = React.memo(function ProfileHeaderCard({
               </TouchableOpacity>
             )}
 
-            {onAddFriend && (
-              <GlassButton size="sm" icon="UserPlus" onPress={onAddFriend}>
-                {isFriend ? t('profile.connected') : t('profile.connect')}
+            {onAddFriend && relationStatus !== ViewerRelationStatusGrpc.BLOCKED_BY_TARGET && (
+              <GlassButton
+                size="sm"
+                icon={
+                  relationStatus === ViewerRelationStatusGrpc.FRIENDS || isFriend
+                    ? 'UserCheck'
+                    : relationStatus === ViewerRelationStatusGrpc.PENDING_OUTGOING
+                      ? 'Clock'
+                      : relationStatus === ViewerRelationStatusGrpc.BLOCKED_BY_ME
+                        ? 'Ban'
+                        : 'UserPlus'
+                }
+                disabled={relationStatus === ViewerRelationStatusGrpc.PENDING_OUTGOING}
+                onPress={onAddFriend}
+              >
+                {relationStatus === ViewerRelationStatusGrpc.FRIENDS || isFriend
+                  ? t('profile.connected')
+                  : relationStatus === ViewerRelationStatusGrpc.PENDING_OUTGOING
+                    ? isRTL
+                      ? 'درخواست ارسال شد'
+                      : 'Pending'
+                    : relationStatus === ViewerRelationStatusGrpc.PENDING_INCOMING
+                      ? isRTL
+                        ? 'تایید دوستی'
+                        : 'Accept'
+                      : relationStatus === ViewerRelationStatusGrpc.BLOCKED_BY_ME
+                        ? isRTL
+                          ? 'مسدود شده'
+                          : 'Blocked'
+                        : t('profile.connect')}
               </GlassButton>
             )}
           </View>
