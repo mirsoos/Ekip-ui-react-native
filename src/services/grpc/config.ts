@@ -23,6 +23,15 @@ function resolveDefaultBaseUrl(): string {
   if (Platform.OS === 'android') {
     return 'http://10.0.2.2:5195';
   }
+  if (Platform.OS === 'ios' && __DEV__) {
+    const hostUri = Constants.expoConfig?.hostUri;
+    const host = hostUri?.startsWith('[')
+      ? hostUri.slice(1, hostUri.indexOf(']'))
+      : hostUri?.split(':')[0];
+    if (host && host !== 'localhost' && host !== '127.0.0.1' && !host.endsWith('.exp.direct')) {
+      return `http://${host}:5195`;
+    }
+  }
   return 'http://localhost:5195';
 }
 
