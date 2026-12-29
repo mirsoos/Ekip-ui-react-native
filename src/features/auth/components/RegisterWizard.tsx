@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -21,17 +21,19 @@ import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { allInterests } from '@/src/lib/demoData';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
-import { parseGrpcError } from '@/src/services/grpc';
+import { createIdempotencyKey, parseGrpcError } from '@/src/services/grpc';
 import { useAuthStore } from '@/src/store/authStore';
 import {
   authService,
   OtpChannel,
+  RegistrationLoginRequired,
   UserGenderCode,
   type LocalMediaFile,
   type OAuthPrefillData,
   type OtpChannelValue,
   type UserGenderValue,
 } from '../services/authService';
+import { isValidAdultBirthDate } from '../services/birthDate';
 import { CityPickerSheet, type SelectedCity } from './CityPickerSheet';
 import { VerifyContactSheet } from './VerifyContactSheet';
 import { RegisterPreviewCard } from './RegisterPreviewCard';
@@ -53,35 +55,20 @@ function normalizeBirthDateInput(raw: string): string {
   return ascii;
 }
 
-function isValidAdultBirthDate(isoDate: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  if (
-    parsed.getUTCFullYear() !== year ||
-    parsed.getUTCMonth() !== month - 1 ||
-    parsed.getUTCDate() !== day
-  ) {
-    return false;
-  }
-  const now = new Date();
-  let age = now.getUTCFullYear() - year;
-  if (now.getUTCMonth() + 1 < month || (now.getUTCMonth() + 1 === month && now.getUTCDate() < day)) {
-    age -= 1;
-  }
-  return age >= 18 && age <= 110;
+
+
+function isProofExpired(proof: { expiresAtMs: number } | undefined) {
+  return !proof || proof.expiresAtMs <= Date.now();
 }
 
 export function RegisterWizardComponent({
   oauthPrefill,
+  onLoginRequired,
   onBack,
   onComplete,
 }: {
   oauthPrefill?: OAuthPrefillData | null;
+  onLoginRequired: () => void;
   onBack: () => void;
   onComplete: () => void;
 }) {
@@ -105,7 +92,14 @@ export function RegisterWizardComponent({
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
-  const [verifiedContact, setVerifiedContact] = useState<string | null>(null);
+  const [proofs, setProofs] = useState<Partial<Record<OtpChannelValue, {
+    identifier: string; verificationToken: string; expiresAtMs: number;
+  }>>>({});
+  const emailProof = proofs[OtpChannel.EMAIL];
+  const phoneProof = proofs[OtpChannel.SMS];
+  const registrationAttempt = useRef<{ identity: string; key: string } | null>(null);
+  const [checkingName, setCheckingName] = useState(false);
+  const formRevision = useRef(0);
   const [verifyTarget, setVerifyTarget] = useState<{ channel: OtpChannelValue; identifier: string } | null>(null);
 
   // Step 1: Personal Details & Location
@@ -150,26 +144,28 @@ export function RegisterWizardComponent({
 
   const toggleInterest = (interest: string) => {
     setSelectedInterests((prev) =>
-      prev.includes(interest) ? prev.filter((item) => item !== interest) : [...prev, interest]
+      prev.includes(interest) ? prev.filter((item) => item !== interest) : prev.length >= 20 ? prev : [...prev, interest]
     );
   };
 
   const normalizedBirthDate = normalizeBirthDateInput(birthDate);
-  const hasContactMethod = email.trim().includes('@') || phoneNumber.trim().length >= 7;
+  const validUsername = /^[a-z0-9_.]{3,50}$/i.test(username.trim());
+  const phoneVerified = phoneProof?.identifier === phoneNumber.trim();
+  const emailVerified = emailProof?.identifier === email.trim();
+  const contactsReady = (!phoneNumber.trim() || phoneVerified) &&
+    (isOAuthMode || ((!email.trim() || emailVerified) && Boolean(email.trim() || phoneNumber.trim())));
 
   const canProceed = () => {
     if (step === 0) {
       const baseValid =
         firstName.trim().length > 0 &&
         lastName.trim().length > 0 &&
-        username.trim().length >= 3;
-      if (isOAuthMode) {
-        return baseValid;
-      }
-      return baseValid && password.length >= 8 && hasContactMethod;
+        firstName.trim().length <= 100 && lastName.trim().length <= 100 &&
+        validUsername && contactsReady && !checkingName;
+      return baseValid && (isOAuthMode || (password.trim().length > 0 && password.length >= 8 && password.length <= 128));
     }
     if (step === 1) {
-      return isValidAdultBirthDate(normalizedBirthDate);
+      return isValidAdultBirthDate(normalizedBirthDate) && job.trim().length <= 150;
     }
     if (step === 2) return Boolean(selectedMood);
     if (step === 3) return selectedInterests.length >= 1 && acceptTerms && !isSubmitting;
@@ -178,11 +174,33 @@ export function RegisterWizardComponent({
 
   const handleSubmitRegistration = async () => {
     if (isSubmitting) return;
+    const expiredEmail = !isOAuthMode && email.trim() && isProofExpired(emailProof);
+    const expiredPhone = phoneNumber.trim() && isProofExpired(phoneProof);
+    if (expiredEmail || expiredPhone) {
+      setProofs((prev) => ({
+        ...prev,
+        [OtpChannel.EMAIL]: expiredEmail ? undefined : emailProof,
+        [OtpChannel.SMS]: expiredPhone ? undefined : phoneProof,
+      }));
+      setStep(0);
+      showToast(t('auth.verifyAll'), 'error');
+      return;
+    }
+    const identity = JSON.stringify([
+      username.trim(), password, firstName.trim(), lastName.trim(), gender,
+      normalizedBirthDate, email.trim(), phoneNumber.trim(), selectedCity?.id ?? null,
+      inviteCode.trim(), emailProof?.verificationToken, phoneProof?.verificationToken,
+    ]);
+    if (registrationAttempt.current?.identity !== identity) {
+      registrationAttempt.current = { identity, key: createIdempotencyKey() };
+    }
+    const idempotencyKey = registrationAttempt.current.key;
     setIsSubmitting(true);
     try {
-      const { profile } = isOAuthMode && oauthPrefill
+      const { profile, incompletePreferences } = isOAuthMode && oauthPrefill
         ? await authService.completeOAuthRegistration({
             registrationToken: oauthPrefill.registrationToken,
+            phoneVerificationToken: phoneNumber.trim() ? phoneProof?.verificationToken : undefined,
             username,
             firstName,
             lastName,
@@ -199,6 +217,9 @@ export function RegisterWizardComponent({
             bannerFile,
           })
         : await authService.registerUser({
+            idempotencyKey,
+            emailVerificationToken: email.trim() ? emailProof?.verificationToken : undefined,
+            phoneVerificationToken: phoneNumber.trim() ? phoneProof?.verificationToken : undefined,
             username,
             password,
             firstName,
@@ -217,22 +238,48 @@ export function RegisterWizardComponent({
             bannerFile,
           });
 
-      const hydratedProfile = {
-        ...profile,
-        avatar_url: profile.avatar_url ?? selectedAvatar?.uri ?? null,
-        banner_url: profile.banner_url ?? bannerFile?.uri ?? null,
-      };
-      await completeAuth(hydratedProfile, { isNewUser: true });
+      await completeAuth(profile, { isNewUser: true });
+      if (incompletePreferences) showToast(t('auth.preferencesFailed'), 'error');
       onComplete();
     } catch (err) {
+      if (err instanceof RegistrationLoginRequired) {
+        showToast(t('auth.createdSignIn'), 'success');
+        onLoginRequired();
+        return;
+      }
       const parsed = parseGrpcError(err, language);
+      if (parsed.errorCode === 'USER.USERNAME_ALREADY_TAKEN') setStep(0);
+      if (parsed.errorCode === 'AUTH.OAUTH_REGISTRATION_TOKEN_INVALID_OR_EXPIRED' ||
+          parsed.errorCode === 'AUTH.OAUTH_EMAIL_UNVERIFIED') onLoginRequired();
+      if (parsed.errorCode === 'AUTH.REGISTRATION_PROOF_INVALID') {
+        setProofs({});
+        setStep(0);
+      }
       showToast(parsed.message, 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
+    if (!canProceed()) return;
+    if (step === 0) {
+      const revision = formRevision.current;
+      setCheckingName(true);
+      try {
+        const available = await authService.isUsernameAvailable(username);
+        if (revision !== formRevision.current) return;
+        if (!available) {
+          showToast(t('auth.usernameTaken'), 'error');
+          return;
+        }
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+        return;
+      } finally {
+        setCheckingName(false);
+      }
+    }
     if (step < TOTAL_STEPS - 1) {
       setStep(step + 1);
       return;
@@ -337,7 +384,7 @@ export function RegisterWizardComponent({
                     icon="User"
                     placeholder={isRTL ? 'نام' : 'First Name'}
                     value={firstName}
-                    onChangeText={setFirstName}
+                    onChangeText={(text) => { formRevision.current++; setFirstName(text); }}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -345,7 +392,7 @@ export function RegisterWizardComponent({
                     icon="User"
                     placeholder={isRTL ? 'نام خانوادگی' : 'Last Name'}
                     value={lastName}
-                    onChangeText={setLastName}
+                    onChangeText={(text) => { formRevision.current++; setLastName(text); }}
                   />
                 </View>
               </View>
@@ -354,15 +401,21 @@ export function RegisterWizardComponent({
                 icon="User"
                 placeholder={isRTL ? 'نام کاربری (مثال: alex_8)' : 'Username (e.g. alex_8)'}
                 value={username}
-                onChangeText={setUsername}
+                onChangeText={(text) => { formRevision.current++; setUsername(text); }}
                 autoCapitalize="none"
               />
 
+              {username.trim() && !validUsername ? (
+                <Text style={{ color: colors.textSecondary }}>{t('auth.usernameRules')}</Text>
+              ) : null}
+              {!contactsReady && (phoneNumber.trim() || email.trim()) ? (
+                <Text style={{ color: colors.textSecondary }}>{t('auth.verifyAll')}</Text>
+              ) : null}
               <GlassInput
                 icon="Phone"
                 placeholder={isRTL ? 'شماره موبایل (مثال: +98912...)' : 'Phone Number (+98912...)'}
                 value={phoneNumber}
-                onChangeText={setPhoneNumber}
+                onChangeText={(text) => { formRevision.current++; setPhoneNumber(text); }}
                 keyboardType="phone-pad"
               />
 
@@ -375,7 +428,7 @@ export function RegisterWizardComponent({
                   style={[styles.verifyBadgeBtn, { alignSelf: isRTL ? 'flex-start' : 'flex-end' }]}
                 >
                   <Text style={styles.verifyBadgeText}>
-                    {verifiedContact === phoneNumber.trim()
+                    {phoneVerified
                       ? isRTL
                         ? '✓ شماره تایید شد'
                         : '✓ Phone verified'
@@ -392,7 +445,7 @@ export function RegisterWizardComponent({
                     icon="Mail"
                     placeholder={isRTL ? 'ایمیل (اختیاری اگر موبایل وارد کردید)' : 'Email (optional if phone set)'}
                     value={email}
-                    onChangeText={setEmail}
+                    onChangeText={(text) => { formRevision.current++; setEmail(text); }}
                     keyboardType="email-address"
                     autoCapitalize="none"
                   />
@@ -405,7 +458,7 @@ export function RegisterWizardComponent({
                       style={[styles.verifyBadgeBtn, { alignSelf: isRTL ? 'flex-start' : 'flex-end' }]}
                     >
                       <Text style={styles.verifyBadgeText}>
-                        {verifiedContact === email.trim()
+                        {emailVerified
                           ? isRTL
                             ? '✓ ایمیل تایید شد'
                             : '✓ Email verified'
@@ -419,7 +472,7 @@ export function RegisterWizardComponent({
                     icon="Lock"
                     placeholder={isRTL ? 'رمز عبور (حداقل ۸ کاراکتر)' : 'Password (min 8 characters)'}
                     value={password}
-                    onChangeText={setPassword}
+                    onChangeText={(text) => { formRevision.current++; setPassword(text); }}
                     secure
                   />
                 </>
@@ -802,7 +855,7 @@ export function RegisterWizardComponent({
           open={Boolean(verifyTarget)}
           channel={verifyTarget.channel}
           identifier={verifyTarget.identifier}
-          onVerified={({ identifier }) => setVerifiedContact(identifier)}
+          onVerified={({ channel, ...proof }) => setProofs((prev) => ({ ...prev, [channel]: proof }))}
           onClose={() => setVerifyTarget(null)}
         />
       )}

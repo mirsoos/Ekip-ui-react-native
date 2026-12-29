@@ -18,6 +18,8 @@ import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { authService, OtpChannel } from '@/src/features/auth/services/authService';
+import { parseGrpcError } from '@/src/services/grpc';
 
 interface SecurityScreenProps {
   onBack: () => void;
@@ -34,51 +36,7 @@ interface ActiveDevice {
   type: 'phone' | 'laptop' | 'tablet';
 }
 
-const INITIAL_DEVICES_EN: ActiveDevice[] = [
-  {
-    id: 'dev-1',
-    name: 'Pixel 9 Pro',
-    platform: 'Android 15 · Ekip Mobile',
-    location: 'Tehran, Saadat Abad',
-    ip: '82.165.197.42',
-    lastActive: 'Active now',
-    isCurrent: true,
-    type: 'phone',
-  },
-  {
-    id: 'dev-2',
-    name: 'MacBook Pro 16"',
-    platform: 'macOS Sequoia · Safari 18.2',
-    location: 'Tehran, Saadat Abad',
-    ip: '82.165.197.42',
-    lastActive: '2 hours ago',
-    isCurrent: false,
-    type: 'laptop',
-  },
-];
 
-const INITIAL_DEVICES_FA: ActiveDevice[] = [
-  {
-    id: 'dev-1',
-    name: 'Pixel 9 Pro',
-    platform: 'اندروید ۱۵ · اپلیکیشن اکیپ',
-    location: 'تهران، سعادت‌آباد',
-    ip: '82.165.197.42',
-    lastActive: 'اکنون فعال',
-    isCurrent: true,
-    type: 'phone',
-  },
-  {
-    id: 'dev-2',
-    name: 'MacBook Pro 16"',
-    platform: 'مک او اس · وب اکیپ',
-    location: 'تهران، سعادت‌آباد',
-    ip: '82.165.197.42',
-    lastActive: '۲ ساعت پیش',
-    isCurrent: false,
-    type: 'laptop',
-  },
-];
 
 const RECOVERY_CODES = [
   'EKIP-89A2-94CF',
@@ -98,24 +56,28 @@ const Trash = getIcon('Trash');
 export function SecurityScreen({ onBack }: SecurityScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { isRTL } = useI18n();
+  const { isRTL, language, t } = useI18n();
   const { showToast } = useToast();
 
-  const [passkeyRegistered, setPasskeyRegistered] = useState(true);
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(true);
-  const [biometricEnabled, setBiometricEnabled] = useState(true);
-  const [loginAlerts, setLoginAlerts] = useState(true);
+  const [passkeyRegistered, setPasskeyRegistered] = useState(false);
+  const [security, setSecurity] = useState<Awaited<ReturnType<typeof authService.getSecuritySettings>> | null>(null);
+  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [loginAlerts, setLoginAlerts] = useState(false);
 
-  const [devices, setDevices] = useState<ActiveDevice[]>(
-    isRTL ? INITIAL_DEVICES_FA : INITIAL_DEVICES_EN
-  );
+  const [devices, setDevices] = useState<ActiveDevice[]>([]);
+  const [isLoadingSessions, setIsLoadingSessions] = useState(true);
 
   const [showPasswordSheet, setShowPasswordSheet] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [isPasswordResetBusy, setIsPasswordResetBusy] = useState(false);
 
   const [showRecoverySheet, setShowRecoverySheet] = useState(false);
+  const [show2faSheet, setShow2faSheet] = useState(false);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [pendingTwoFactorEnable, setPendingTwoFactorEnable] = useState(true);
+  const [isSubmitting2fa, setIsSubmitting2fa] = useState(false);
   const ChevronIcon = isRTL ? Icons.ChevronLeft : Icons.ChevronRight;
 
   useEffect(() => {
@@ -136,25 +98,126 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
     };
   }, [onBack, showPasswordSheet, showRecoverySheet]);
 
-  const handleRevokeDevice = (id: string, name: string) => {
-    setDevices((prev) => prev.filter((d) => d.id !== id));
-    showToast(isRTL ? `نشست دستگاه «${name}» پایان یافت` : `Session on ${name} revoked`);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setIsLoadingSessions(true);
+      try {
+        const res = await authService.getActiveSessions({ pageSize: 25 });
+        if (cancelled) return;
+        const mapped: ActiveDevice[] = res.items.map((item, idx) => {
+          const type: ActiveDevice['type'] =
+            item.deviceType === 2 ? 'laptop' : item.deviceType === 3 ? 'tablet' : 'phone';
+          return {
+            id: item.sessionId,
+            name: item.deviceName || (isRTL ? `دستگاه ${idx + 1}` : `Device ${idx + 1}`),
+            platform: item.appVersion
+              ? `${isRTL ? 'نسخه' : 'v'}${item.appVersion}`
+              : item.deviceId,
+            location: item.ipAddress || '',
+            ip: item.ipAddress || '',
+            lastActive: item.lastActiveAtIso
+              ? new Date(item.lastActiveAtIso).toLocaleString(isRTL ? 'fa-IR' : 'en-US')
+              : '',
+            isCurrent: idx === 0,
+            type,
+          };
+        });
+        setDevices(mapped);
+      } catch (err) {
+        if (!cancelled) showToast(parseGrpcError(err, language).message, 'error');
+      } finally {
+        if (!cancelled) setIsLoadingSessions(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isRTL, language, showToast]);
+
+  useEffect(() => {
+    let cancelled = false;
+    authService.getSecuritySettings()
+      .then((settings) => { if (!cancelled) setSecurity(settings); })
+      .catch((err) => { if (!cancelled) showToast(parseGrpcError(err, language).message, 'error'); });
+    return () => { cancelled = true; };
+  }, [language, showToast]);
+
+  const handleToggleTwoFactor = async (nextValue: boolean) => {
+    try {
+      if (!security) return;
+      await authService.requestTwoFactorOtp(security.hasPhone ? OtpChannel.SMS : OtpChannel.EMAIL);
+      setPendingTwoFactorEnable(nextValue);
+      setTwoFactorCode('');
+      setShow2faSheet(true);
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    }
   };
 
-  const handleUpdatePassword = () => {
+  const handleSubmitTwoFactor = async () => {
+    if (!twoFactorCode.trim()) {
+      showToast(isRTL ? 'لطفاً کد تایید را وارد کنید' : 'Please enter the verification code', 'error');
+      return;
+    }
+    setIsSubmitting2fa(true);
+    try {
+      await authService.setTwoFactorWithOtp(twoFactorCode, pendingTwoFactorEnable);
+      setSecurity((prev) => prev && { ...prev, twoFactorEnabled: pendingTwoFactorEnable });
+      setShow2faSheet(false);
+      setTwoFactorCode('');
+      showToast(
+        pendingTwoFactorEnable
+          ? isRTL
+            ? 'تایید هویت دومرحله‌ای فعال شد'
+            : 'Two-factor authentication enabled'
+          : isRTL
+          ? 'تایید هویت دومرحله‌ای غیرفعال شد'
+          : 'Two-factor authentication disabled'
+      );
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    } finally {
+      setIsSubmitting2fa(false);
+    }
+  };
+
+  const handleRevokeDevice = async (id: string, name: string) => {
+    try {
+      await authService.revokeSession(id);
+      setDevices((prev) => prev.filter((d) => d.id !== id));
+      showToast(isRTL ? `نشست دستگاه «${name}» پایان یافت` : `Session on ${name} revoked`);
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    }
+  };
+
+  const handleUpdatePassword = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
-      showToast(isRTL ? 'لطفاً تمامی فیلدها را پر کنید' : 'Please fill all password fields');
+      showToast(isRTL ? 'لطفاً همه‌ی فیلدها را تکمیل کنید' : 'Please complete all password fields', 'error');
       return;
     }
     if (newPassword !== confirmPassword) {
-      showToast(isRTL ? 'رمزهای جدید یکسان نیستند' : 'New passwords do not match');
+      showToast(isRTL ? 'رمزهای جدید یکسان نیستند' : 'New passwords do not match', 'error');
       return;
     }
-    setShowPasswordSheet(false);
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    showToast(isRTL ? 'رمز عبور با موفقیت تغییر کرد' : 'Master password updated successfully');
+    setIsPasswordResetBusy(true);
+    try {
+      const res = await authService.changePassword({ currentPassword, newPassword });
+      setShowPasswordSheet(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      showToast(
+        isRTL
+          ? `رمز عبور تغییر کرد · ${res.revokedOtherSessionsCount} نشست دیگر ابطال شد`
+          : `Password updated · ${res.revokedOtherSessionsCount} other sessions revoked`
+      );
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    } finally {
+      setIsPasswordResetBusy(false);
+    }
   };
 
   const rowDir = isRTL ? ('row-reverse' as const) : ('row' as const);
@@ -227,16 +290,16 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
                 {isRTL ? 'تایید هویت دومرحله‌ای (2FA)' : 'Two-Factor Authentication (2FA)'}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL
-                  ? 'درخواست کد یکبار مصرف در هر بار ورود'
-                  : 'Require TOTP code or passkey for every login'}
+                {t('auth.requireCode')}
               </Text>
             </View>
-            <LiquidGlassToggle
-              checked={twoFactorEnabled}
-              onChange={setTwoFactorEnabled}
-              size="sm"
-            />
+            {security && (
+              <LiquidGlassToggle
+                checked={security.twoFactorEnabled}
+                onChange={handleToggleTwoFactor}
+                size="sm"
+              />
+            )}
           </View>
 
           <View style={[styles.divider, { backgroundColor: colors.divider }]} />
@@ -297,7 +360,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
                 {isRTL ? 'تغییر رمز عبور اصلی' : 'Change Master Password'}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL ? 'آخرین تغییر: ۲۴ روز پیش' : 'Last updated 24 days ago'}
+                {isRTL ? 'برای تغییر رمز انتخاب کنید' : 'Change your password'}
               </Text>
             </View>
             <ChevronIcon size={18} color={colors.textTertiary} />
@@ -331,6 +394,16 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
           {isRTL ? `دستگاه‌های فعال (${devices.length})` : `ACTIVE SESSIONS (${devices.length})`}
         </Text>
         <GlassCard style={styles.cardSection}>
+          {isLoadingSessions && devices.length === 0 && (
+            <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
+              {isRTL ? 'در حال بارگذاری...' : 'Loading...'}
+            </Text>
+          )}
+          {!isLoadingSessions && devices.length === 0 && (
+            <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
+              {isRTL ? 'هیچ نشست فعالی یافت نشد.' : 'No active sessions found.'}
+            </Text>
+          )}
           {devices.map((dev, idx) => (
             <View key={dev.id}>
               {idx > 0 && <View style={[styles.divider, { backgroundColor: colors.divider }]} />}
@@ -398,13 +471,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
             onChangeText={setCurrentPassword}
             placeholderTextColor={colors.textTertiary}
           />
-
-          <Text
-            style={[
-              styles.inputLabel,
-              { marginTop: spacing.md, color: colors.textSecondary, textAlign },
-            ]}
-          >
+          <Text style={[styles.inputLabel, { marginTop: spacing.md, color: colors.textSecondary, textAlign }]}>
             {isRTL ? 'رمز عبور جدید' : 'NEW PASSWORD'}
           </Text>
           <TextInput
@@ -414,13 +481,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
             onChangeText={setNewPassword}
             placeholderTextColor={colors.textTertiary}
           />
-
-          <Text
-            style={[
-              styles.inputLabel,
-              { marginTop: spacing.md, color: colors.textSecondary, textAlign },
-            ]}
-          >
+          <Text style={[styles.inputLabel, { marginTop: spacing.md, color: colors.textSecondary, textAlign }]}>
             {isRTL ? 'تکرار رمز عبور جدید' : 'CONFIRM NEW PASSWORD'}
           </Text>
           <TextInput
@@ -430,9 +491,8 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
             onChangeText={setConfirmPassword}
             placeholderTextColor={colors.textTertiary}
           />
-
           <View style={{ marginTop: spacing.xxl }}>
-            <GlassButton variant="primary" fullWidth onPress={handleUpdatePassword}>
+            <GlassButton variant="primary" fullWidth onPress={handleUpdatePassword} disabled={isPasswordResetBusy}>
               {isRTL ? 'ذخیره رمز عبور جدید' : 'Save New Password'}
             </GlassButton>
           </View>
@@ -489,6 +549,36 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
               }}
             >
               {isRTL ? 'کپی تمامی کدها' : 'Copy All Codes'}
+            </GlassButton>
+          </View>
+        </View>
+      </GlassSheet>
+
+      {/* Two-Factor OTP Sheet */}
+      <GlassSheet
+        open={show2faSheet}
+        onClose={() => setShow2faSheet(false)}
+        title={
+          pendingTwoFactorEnable
+            ? isRTL ? 'فعال‌سازی تایید هویت دومرحله‌ای' : 'Enable Two-Factor Authentication'
+            : isRTL ? 'غیرفعال‌سازی تایید هویت دومرحله‌ای' : 'Disable Two-Factor Authentication'
+        }
+      >
+        <View style={{ paddingVertical: spacing.sm }}>
+          <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign, marginBottom: spacing.md }]}>
+            {isRTL ? 'کد تایید ارسال شده را وارد کنید.' : 'Enter the verification code that was sent to you.'}
+          </Text>
+          <TextInput
+            style={[styles.input, inputThemeStyle]}
+            value={twoFactorCode}
+            onChangeText={setTwoFactorCode}
+            keyboardType="numeric"
+            placeholder={isRTL ? 'کد تایید' : 'Verification code'}
+            placeholderTextColor={colors.textTertiary}
+          />
+          <View style={{ marginTop: spacing.lg }}>
+            <GlassButton fullWidth onPress={handleSubmitTwoFactor} disabled={isSubmitting2fa}>
+              {isRTL ? 'تایید' : 'Confirm'}
             </GlassButton>
           </View>
         </View>
@@ -585,6 +675,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     fontSize: 14,
+  },
+  channelOption: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: radii.input,
+    paddingVertical: spacing.sm,
+    alignItems: 'center',
   },
   codesGrid: {
     flexDirection: 'row',

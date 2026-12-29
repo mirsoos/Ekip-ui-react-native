@@ -9,6 +9,7 @@ export const MediaUsageContext = {
   CHAT_ATTACHMENT: 4,
   CHAT_THEME: 5,
   ABUSE_REPORT_EVIDENCE: 6,
+  FACE_VERIFICATION_SELFIE: 7,
 } as const;
 
 export type MediaUsageContextValue = (typeof MediaUsageContext)[keyof typeof MediaUsageContext];

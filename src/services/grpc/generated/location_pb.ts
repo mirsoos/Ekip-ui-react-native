@@ -4,13 +4,15 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { FieldMask } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_field_mask } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file location.proto.
  */
 export const file_location: GenFile = /*@__PURE__*/
-  fileDesc("Cg5sb2NhdGlvbi5wcm90bxIQZWtpcC5sb2NhdGlvbi52MSK7AQoOQ291bnRyeUdycGNEdG8SCgoCaWQYASABKAkSEwoLbmF0aXZlX25hbWUYAiABKAkSFAoMZW5nbGlzaF9uYW1lGAMgASgJEhAKCGlzb19jb2RlGAQgASgJEhQKDHBob25lX3ByZWZpeBgFIAEoCRIVCg1jdXJyZW5jeV9jb2RlGAYgASgJEhwKFGRlZmF1bHRfdGltZV96b25lX2lkGAcgASgJEhUKDWRpc3BsYXlfb3JkZXIYCCABKAUicwoPUHJvdmluY2VHcnBjRHRvEgoKAmlkGAEgASgJEhIKCmNvdW50cnlfaWQYAiABKAkSEwoLbmF0aXZlX25hbWUYAyABKAkSFAoMZW5nbGlzaF9uYW1lGAQgASgJEhUKDWRpc3BsYXlfb3JkZXIYBSABKAUixQEKC0NpdHlHcnBjRHRvEgoKAmlkGAEgASgJEhIKCmNvdW50cnlfaWQYAiABKAkSEwoLcHJvdmluY2VfaWQYAyABKAkSEwoLbmF0aXZlX25hbWUYBCABKAkSFAoMZW5nbGlzaF9uYW1lGAUgASgJEhAKCGxhdGl0dWRlGAYgASgBEhEKCWxvbmdpdHVkZRgHIAEoARIaChJkZWZhdWx0X3pvb21fbGV2ZWwYCCABKAESFQoNZGlzcGxheV9vcmRlchgJIAEoBSKMAgoVQ2l0eVNlYXJjaEl0ZW1HcnBjRHRvEgoKAmlkGAEgASgJEhIKCmNvdW50cnlfaWQYAiABKAkSEwoLcHJvdmluY2VfaWQYAyABKAkSHAoUcHJvdmluY2VfbmF0aXZlX25hbWUYBCABKAkSHQoVcHJvdmluY2VfZW5nbGlzaF9uYW1lGAUgASgJEhMKC25hdGl2ZV9uYW1lGAYgASgJEhQKDGVuZ2xpc2hfbmFtZRgHIAEoCRIQCghsYXRpdHVkZRgIIAEoARIRCglsb25naXR1ZGUYCSABKAESGgoSZGVmYXVsdF96b29tX2xldmVsGAogASgBEhUKDWRpc3BsYXlfb3JkZXIYCyABKAUiHwodR2V0QWN0aXZlQ291bnRyaWVzR3JwY1JlcXVlc3QiUQoeR2V0QWN0aXZlQ291bnRyaWVzR3JwY1Jlc3BvbnNlEi8KBWl0ZW1zGAEgAygLMiAuZWtpcC5sb2NhdGlvbi52MS5Db3VudHJ5R3JwY0R0byIyCh5HZXRDb3VudHJ5QnlJc29Db2RlR3JwY1JlcXVlc3QSEAoIaXNvX2NvZGUYASABKAkiNgogR2V0UHJvdmluY2VzQnlDb3VudHJ5R3JwY1JlcXVlc3QSEgoKY291bnRyeV9pZBgBIAEoCSJVCiFHZXRQcm92aW5jZXNCeUNvdW50cnlHcnBjUmVzcG9uc2USMAoFaXRlbXMYASADKAsyIS5la2lwLmxvY2F0aW9uLnYxLlByb3ZpbmNlR3JwY0R0byI1Ch5HZXRDaXRpZXNCeVByb3ZpbmNlR3JwY1JlcXVlc3QSEwoLcHJvdmluY2VfaWQYASABKAkiTwofR2V0Q2l0aWVzQnlQcm92aW5jZUdycGNSZXNwb25zZRIsCgVpdGVtcxgBIAMoCzIdLmVraXAubG9jYXRpb24udjEuQ2l0eUdycGNEdG8iigEKF1NlYXJjaENpdGllc0dycGNSZXF1ZXN0EhIKCmNvdW50cnlfaWQYASABKAkSGAoLc2VhcmNoX3Rlcm0YAiABKAlIAIgBARITCgZjdXJzb3IYAyABKAlIAYgBARIRCglwYWdlX3NpemUYBCABKAVCDgoMX3NlYXJjaF90ZXJtQgkKB19jdXJzb3IijgEKGFNlYXJjaENpdGllc0dycGNSZXNwb25zZRI2CgVpdGVtcxgBIAMoCzInLmVraXAubG9jYXRpb24udjEuQ2l0eVNlYXJjaEl0ZW1HcnBjRHRvEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESEAoIaGFzX21vcmUYAyABKAhCDgoMX25leHRfY3Vyc29yInMKGkZpbmROZWFyZXN0Q2l0eUdycGNSZXF1ZXN0EhAKCGxhdGl0dWRlGAEgASgBEhEKCWxvbmdpdHVkZRgCIAEoARIcCg9tYXhfZGlzdGFuY2Vfa20YAyABKAFIAIgBAUISChBfbWF4X2Rpc3RhbmNlX2ttIswBChxSZXNvbHZlZExvY2F0aW9uR3JwY1Jlc3BvbnNlEjEKB2NvdW50cnkYASABKAsyIC5la2lwLmxvY2F0aW9uLnYxLkNvdW50cnlHcnBjRHRvEjMKCHByb3ZpbmNlGAIgASgLMiEuZWtpcC5sb2NhdGlvbi52MS5Qcm92aW5jZUdycGNEdG8SKwoEY2l0eRgDIAEoCzIdLmVraXAubG9jYXRpb24udjEuQ2l0eUdycGNEdG8SFwoPZGlzdGFuY2VfbWV0ZXJzGAQgASgBIswBChhDcmVhdGVDb3VudHJ5R3JwY1JlcXVlc3QSEwoLbmF0aXZlX25hbWUYASABKAkSFAoMZW5nbGlzaF9uYW1lGAIgASgJEhAKCGlzb19jb2RlGAMgASgJEhQKDHBob25lX3ByZWZpeBgEIAEoCRIVCg1jdXJyZW5jeV9jb2RlGAUgASgJEhwKFGRlZmF1bHRfdGltZV96b25lX2lkGAYgASgJEhUKDWRpc3BsYXlfb3JkZXIYByABKAUSEQoJaXNfYWN0aXZlGAggASgIIi8KGUNyZWF0ZUNvdW50cnlHcnBjUmVzcG9uc2USEgoKY291bnRyeV9pZBgBIAEoCSLgAQoYVXBkYXRlQ291bnRyeUdycGNSZXF1ZXN0EhIKCmNvdW50cnlfaWQYASABKAkSEwoLbmF0aXZlX25hbWUYAiABKAkSFAoMZW5nbGlzaF9uYW1lGAMgASgJEhAKCGlzb19jb2RlGAQgASgJEhQKDHBob25lX3ByZWZpeBgFIAEoCRIVCg1jdXJyZW5jeV9jb2RlGAYgASgJEhwKFGRlZmF1bHRfdGltZV96b25lX2lkGAcgASgJEhUKDWRpc3BsYXlfb3JkZXIYCCABKAUSEQoJaXNfYWN0aXZlGAkgASgIIoQBChlDcmVhdGVQcm92aW5jZUdycGNSZXF1ZXN0EhIKCmNvdW50cnlfaWQYASABKAkSEwoLbmF0aXZlX25hbWUYAiABKAkSFAoMZW5nbGlzaF9uYW1lGAMgASgJEhUKDWRpc3BsYXlfb3JkZXIYBCABKAUSEQoJaXNfYWN0aXZlGAUgASgIIjEKGkNyZWF0ZVByb3ZpbmNlR3JwY1Jlc3BvbnNlEhMKC3Byb3ZpbmNlX2lkGAEgASgJIoUBChlVcGRhdGVQcm92aW5jZUdycGNSZXF1ZXN0EhMKC3Byb3ZpbmNlX2lkGAEgASgJEhMKC25hdGl2ZV9uYW1lGAIgASgJEhQKDGVuZ2xpc2hfbmFtZRgDIAEoCRIVCg1kaXNwbGF5X29yZGVyGAQgASgFEhEKCWlzX2FjdGl2ZRgFIAEoCCLyAQoVQ3JlYXRlQ2l0eUdycGNSZXF1ZXN0EhIKCmNvdW50cnlfaWQYASABKAkSEwoLcHJvdmluY2VfaWQYAiABKAkSEwoLbmF0aXZlX25hbWUYAyABKAkSFAoMZW5nbGlzaF9uYW1lGAQgASgJEhAKCGxhdGl0dWRlGAUgASgBEhEKCWxvbmdpdHVkZRgGIAEoARIfChJkZWZhdWx0X3pvb21fbGV2ZWwYByABKAFIAIgBARIVCg1kaXNwbGF5X29yZGVyGAggASgFEhEKCWlzX2FjdGl2ZRgJIAEoCEIVChNfZGVmYXVsdF96b29tX2xldmVsIikKFkNyZWF0ZUNpdHlHcnBjUmVzcG9uc2USDwoHY2l0eV9pZBgBIAEoCSK+AQoVVXBkYXRlQ2l0eUdycGNSZXF1ZXN0Eg8KB2NpdHlfaWQYASABKAkSEwoLbmF0aXZlX25hbWUYAiABKAkSFAoMZW5nbGlzaF9uYW1lGAMgASgJEhAKCGxhdGl0dWRlGAQgASgBEhEKCWxvbmdpdHVkZRgFIAEoARIaChJkZWZhdWx0X3pvb21fbGV2ZWwYBiABKAESFQoNZGlzcGxheV9vcmRlchgHIAEoBRIRCglpc19hY3RpdmUYCCABKAgiLQoaVXBkYXRlTG9jYXRpb25HcnBjUmVzcG9uc2USDwoHc3VjY2VzcxgBIAEoCDK+CgoMTG9jYXRpb25HcnBjEncKEkdldEFjdGl2ZUNvdW50cmllcxIvLmVraXAubG9jYXRpb24udjEuR2V0QWN0aXZlQ291bnRyaWVzR3JwY1JlcXVlc3QaMC5la2lwLmxvY2F0aW9uLnYxLkdldEFjdGl2ZUNvdW50cmllc0dycGNSZXNwb25zZRJpChNHZXRDb3VudHJ5QnlJc29Db2RlEjAuZWtpcC5sb2NhdGlvbi52MS5HZXRDb3VudHJ5QnlJc29Db2RlR3JwY1JlcXVlc3QaIC5la2lwLmxvY2F0aW9uLnYxLkNvdW50cnlHcnBjRHRvEoABChVHZXRQcm92aW5jZXNCeUNvdW50cnkSMi5la2lwLmxvY2F0aW9uLnYxLkdldFByb3ZpbmNlc0J5Q291bnRyeUdycGNSZXF1ZXN0GjMuZWtpcC5sb2NhdGlvbi52MS5HZXRQcm92aW5jZXNCeUNvdW50cnlHcnBjUmVzcG9uc2USegoTR2V0Q2l0aWVzQnlQcm92aW5jZRIwLmVraXAubG9jYXRpb24udjEuR2V0Q2l0aWVzQnlQcm92aW5jZUdycGNSZXF1ZXN0GjEuZWtpcC5sb2NhdGlvbi52MS5HZXRDaXRpZXNCeVByb3ZpbmNlR3JwY1Jlc3BvbnNlEmUKDFNlYXJjaENpdGllcxIpLmVraXAubG9jYXRpb24udjEuU2VhcmNoQ2l0aWVzR3JwY1JlcXVlc3QaKi5la2lwLmxvY2F0aW9uLnYxLlNlYXJjaENpdGllc0dycGNSZXNwb25zZRJvCg9GaW5kTmVhcmVzdENpdHkSLC5la2lwLmxvY2F0aW9uLnYxLkZpbmROZWFyZXN0Q2l0eUdycGNSZXF1ZXN0Gi4uZWtpcC5sb2NhdGlvbi52MS5SZXNvbHZlZExvY2F0aW9uR3JwY1Jlc3BvbnNlEmgKDUNyZWF0ZUNvdW50cnkSKi5la2lwLmxvY2F0aW9uLnYxLkNyZWF0ZUNvdW50cnlHcnBjUmVxdWVzdBorLmVraXAubG9jYXRpb24udjEuQ3JlYXRlQ291bnRyeUdycGNSZXNwb25zZRJpCg1VcGRhdGVDb3VudHJ5EiouZWtpcC5sb2NhdGlvbi52MS5VcGRhdGVDb3VudHJ5R3JwY1JlcXVlc3QaLC5la2lwLmxvY2F0aW9uLnYxLlVwZGF0ZUxvY2F0aW9uR3JwY1Jlc3BvbnNlEmsKDkNyZWF0ZVByb3ZpbmNlEisuZWtpcC5sb2NhdGlvbi52MS5DcmVhdGVQcm92aW5jZUdycGNSZXF1ZXN0GiwuZWtpcC5sb2NhdGlvbi52MS5DcmVhdGVQcm92aW5jZUdycGNSZXNwb25zZRJrCg5VcGRhdGVQcm92aW5jZRIrLmVraXAubG9jYXRpb24udjEuVXBkYXRlUHJvdmluY2VHcnBjUmVxdWVzdBosLmVraXAubG9jYXRpb24udjEuVXBkYXRlTG9jYXRpb25HcnBjUmVzcG9uc2USXwoKQ3JlYXRlQ2l0eRInLmVraXAubG9jYXRpb24udjEuQ3JlYXRlQ2l0eUdycGNSZXF1ZXN0GiguZWtpcC5sb2NhdGlvbi52MS5DcmVhdGVDaXR5R3JwY1Jlc3BvbnNlEmMKClVwZGF0ZUNpdHkSJy5la2lwLmxvY2F0aW9uLnYxLlVwZGF0ZUNpdHlHcnBjUmVxdWVzdBosLmVraXAubG9jYXRpb24udjEuVXBkYXRlTG9jYXRpb25HcnBjUmVzcG9uc2VCGaoCFkVraXAuQXBpLkdycGMuTG9jYXRpb25iBnByb3RvMw");
+  fileDesc("Cg5sb2NhdGlvbi5wcm90bxIQZWtpcC5sb2NhdGlvbi52MSK7AQoOQ291bnRyeUdycGNEdG8SCgoCaWQYASABKAkSEwoLbmF0aXZlX25hbWUYAiABKAkSFAoMZW5nbGlzaF9uYW1lGAMgASgJEhAKCGlzb19jb2RlGAQgASgJEhQKDHBob25lX3ByZWZpeBgFIAEoCRIVCg1jdXJyZW5jeV9jb2RlGAYgASgJEhwKFGRlZmF1bHRfdGltZV96b25lX2lkGAcgASgJEhUKDWRpc3BsYXlfb3JkZXIYCCABKAUicwoPUHJvdmluY2VHcnBjRHRvEgoKAmlkGAEgASgJEhIKCmNvdW50cnlfaWQYAiABKAkSEwoLbmF0aXZlX25hbWUYAyABKAkSFAoMZW5nbGlzaF9uYW1lGAQgASgJEhUKDWRpc3BsYXlfb3JkZXIYBSABKAUixQEKC0NpdHlHcnBjRHRvEgoKAmlkGAEgASgJEhIKCmNvdW50cnlfaWQYAiABKAkSEwoLcHJvdmluY2VfaWQYAyABKAkSEwoLbmF0aXZlX25hbWUYBCABKAkSFAoMZW5nbGlzaF9uYW1lGAUgASgJEhAKCGxhdGl0dWRlGAYgASgBEhEKCWxvbmdpdHVkZRgHIAEoARIaChJkZWZhdWx0X3pvb21fbGV2ZWwYCCABKAESFQoNZGlzcGxheV9vcmRlchgJIAEoBSKMAgoVQ2l0eVNlYXJjaEl0ZW1HcnBjRHRvEgoKAmlkGAEgASgJEhIKCmNvdW50cnlfaWQYAiABKAkSEwoLcHJvdmluY2VfaWQYAyABKAkSHAoUcHJvdmluY2VfbmF0aXZlX25hbWUYBCABKAkSHQoVcHJvdmluY2VfZW5nbGlzaF9uYW1lGAUgASgJEhMKC25hdGl2ZV9uYW1lGAYgASgJEhQKDGVuZ2xpc2hfbmFtZRgHIAEoCRIQCghsYXRpdHVkZRgIIAEoARIRCglsb25naXR1ZGUYCSABKAESGgoSZGVmYXVsdF96b29tX2xldmVsGAogASgBEhUKDWRpc3BsYXlfb3JkZXIYCyABKAUiHwodR2V0QWN0aXZlQ291bnRyaWVzR3JwY1JlcXVlc3QiUQoeR2V0QWN0aXZlQ291bnRyaWVzR3JwY1Jlc3BvbnNlEi8KBWl0ZW1zGAEgAygLMiAuZWtpcC5sb2NhdGlvbi52MS5Db3VudHJ5R3JwY0R0byIyCh5HZXRDb3VudHJ5QnlJc29Db2RlR3JwY1JlcXVlc3QSEAoIaXNvX2NvZGUYASABKAkiNgogR2V0UHJvdmluY2VzQnlDb3VudHJ5R3JwY1JlcXVlc3QSEgoKY291bnRyeV9pZBgBIAEoCSJVCiFHZXRQcm92aW5jZXNCeUNvdW50cnlHcnBjUmVzcG9uc2USMAoFaXRlbXMYASADKAsyIS5la2lwLmxvY2F0aW9uLnYxLlByb3ZpbmNlR3JwY0R0byI1Ch5HZXRDaXRpZXNCeVByb3ZpbmNlR3JwY1JlcXVlc3QSEwoLcHJvdmluY2VfaWQYASABKAkiTwofR2V0Q2l0aWVzQnlQcm92aW5jZUdycGNSZXNwb25zZRIsCgVpdGVtcxgBIAMoCzIdLmVraXAubG9jYXRpb24udjEuQ2l0eUdycGNEdG8iigEKF1NlYXJjaENpdGllc0dycGNSZXF1ZXN0EhIKCmNvdW50cnlfaWQYASABKAkSGAoLc2VhcmNoX3Rlcm0YAiABKAlIAIgBARITCgZjdXJzb3IYAyABKAlIAYgBARIRCglwYWdlX3NpemUYBCABKAVCDgoMX3NlYXJjaF90ZXJtQgkKB19jdXJzb3IijgEKGFNlYXJjaENpdGllc0dycGNSZXNwb25zZRI2CgVpdGVtcxgBIAMoCzInLmVraXAubG9jYXRpb24udjEuQ2l0eVNlYXJjaEl0ZW1HcnBjRHRvEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESEAoIaGFzX21vcmUYAyABKAhCDgoMX25leHRfY3Vyc29yInMKGkZpbmROZWFyZXN0Q2l0eUdycGNSZXF1ZXN0EhAKCGxhdGl0dWRlGAEgASgBEhEKCWxvbmdpdHVkZRgCIAEoARIcCg9tYXhfZGlzdGFuY2Vfa20YAyABKAFIAIgBAUISChBfbWF4X2Rpc3RhbmNlX2ttIswBChxSZXNvbHZlZExvY2F0aW9uR3JwY1Jlc3BvbnNlEjEKB2NvdW50cnkYASABKAsyIC5la2lwLmxvY2F0aW9uLnYxLkNvdW50cnlHcnBjRHRvEjMKCHByb3ZpbmNlGAIgASgLMiEuZWtpcC5sb2NhdGlvbi52MS5Qcm92aW5jZUdycGNEdG8SKwoEY2l0eRgDIAEoCzIdLmVraXAubG9jYXRpb24udjEuQ2l0eUdycGNEdG8SFwoPZGlzdGFuY2VfbWV0ZXJzGAQgASgBIswBChhDcmVhdGVDb3VudHJ5R3JwY1JlcXVlc3QSEwoLbmF0aXZlX25hbWUYASABKAkSFAoMZW5nbGlzaF9uYW1lGAIgASgJEhAKCGlzb19jb2RlGAMgASgJEhQKDHBob25lX3ByZWZpeBgEIAEoCRIVCg1jdXJyZW5jeV9jb2RlGAUgASgJEhwKFGRlZmF1bHRfdGltZV96b25lX2lkGAYgASgJEhUKDWRpc3BsYXlfb3JkZXIYByABKAUSEQoJaXNfYWN0aXZlGAggASgIIi8KGUNyZWF0ZUNvdW50cnlHcnBjUmVzcG9uc2USEgoKY291bnRyeV9pZBgBIAEoCSLyAgoMQ291bnRyeVBhdGNoEhgKC25hdGl2ZV9uYW1lGAEgASgJSACIAQESGQoMZW5nbGlzaF9uYW1lGAIgASgJSAGIAQESFQoIaXNvX2NvZGUYAyABKAlIAogBARIZCgxwaG9uZV9wcmVmaXgYBCABKAlIA4gBARIaCg1jdXJyZW5jeV9jb2RlGAUgASgJSASIAQESIQoUZGVmYXVsdF90aW1lX3pvbmVfaWQYBiABKAlIBYgBARIaCg1kaXNwbGF5X29yZGVyGAcgASgFSAaIAQESFgoJaXNfYWN0aXZlGAggASgISAeIAQFCDgoMX25hdGl2ZV9uYW1lQg8KDV9lbmdsaXNoX25hbWVCCwoJX2lzb19jb2RlQg8KDV9waG9uZV9wcmVmaXhCEAoOX2N1cnJlbmN5X2NvZGVCFwoVX2RlZmF1bHRfdGltZV96b25lX2lkQhAKDl9kaXNwbGF5X29yZGVyQgwKCl9pc19hY3RpdmUijgEKGFVwZGF0ZUNvdW50cnlHcnBjUmVxdWVzdBISCgpjb3VudHJ5X2lkGAEgASgJEi0KBXBhdGNoGAIgASgLMh4uZWtpcC5sb2NhdGlvbi52MS5Db3VudHJ5UGF0Y2gSLwoLdXBkYXRlX21hc2sYAyABKAsyGi5nb29nbGUucHJvdG9idWYuRmllbGRNYXNrIoQBChlDcmVhdGVQcm92aW5jZUdycGNSZXF1ZXN0EhIKCmNvdW50cnlfaWQYASABKAkSEwoLbmF0aXZlX25hbWUYAiABKAkSFAoMZW5nbGlzaF9uYW1lGAMgASgJEhUKDWRpc3BsYXlfb3JkZXIYBCABKAUSEQoJaXNfYWN0aXZlGAUgASgIIjEKGkNyZWF0ZVByb3ZpbmNlR3JwY1Jlc3BvbnNlEhMKC3Byb3ZpbmNlX2lkGAEgASgJIrkBCg1Qcm92aW5jZVBhdGNoEhgKC25hdGl2ZV9uYW1lGAEgASgJSACIAQESGQoMZW5nbGlzaF9uYW1lGAIgASgJSAGIAQESGgoNZGlzcGxheV9vcmRlchgDIAEoBUgCiAEBEhYKCWlzX2FjdGl2ZRgEIAEoCEgDiAEBQg4KDF9uYXRpdmVfbmFtZUIPCg1fZW5nbGlzaF9uYW1lQhAKDl9kaXNwbGF5X29yZGVyQgwKCl9pc19hY3RpdmUikQEKGVVwZGF0ZVByb3ZpbmNlR3JwY1JlcXVlc3QSEwoLcHJvdmluY2VfaWQYASABKAkSLgoFcGF0Y2gYAiABKAsyHy5la2lwLmxvY2F0aW9uLnYxLlByb3ZpbmNlUGF0Y2gSLwoLdXBkYXRlX21hc2sYAyABKAsyGi5nb29nbGUucHJvdG9idWYuRmllbGRNYXNrIvIBChVDcmVhdGVDaXR5R3JwY1JlcXVlc3QSEgoKY291bnRyeV9pZBgBIAEoCRITCgtwcm92aW5jZV9pZBgCIAEoCRITCgtuYXRpdmVfbmFtZRgDIAEoCRIUCgxlbmdsaXNoX25hbWUYBCABKAkSEAoIbGF0aXR1ZGUYBSABKAESEQoJbG9uZ2l0dWRlGAYgASgBEh8KEmRlZmF1bHRfem9vbV9sZXZlbBgHIAEoAUgAiAEBEhUKDWRpc3BsYXlfb3JkZXIYCCABKAUSEQoJaXNfYWN0aXZlGAkgASgIQhUKE19kZWZhdWx0X3pvb21fbGV2ZWwiKQoWQ3JlYXRlQ2l0eUdycGNSZXNwb25zZRIPCgdjaXR5X2lkGAEgASgJIrcCCglDaXR5UGF0Y2gSGAoLbmF0aXZlX25hbWUYASABKAlIAIgBARIZCgxlbmdsaXNoX25hbWUYAiABKAlIAYgBARIVCghsYXRpdHVkZRgDIAEoAUgCiAEBEhYKCWxvbmdpdHVkZRgEIAEoAUgDiAEBEh8KEmRlZmF1bHRfem9vbV9sZXZlbBgFIAEoAUgEiAEBEhoKDWRpc3BsYXlfb3JkZXIYBiABKAVIBYgBARIWCglpc19hY3RpdmUYByABKAhIBogBAUIOCgxfbmF0aXZlX25hbWVCDwoNX2VuZ2xpc2hfbmFtZUILCglfbGF0aXR1ZGVCDAoKX2xvbmdpdHVkZUIVChNfZGVmYXVsdF96b29tX2xldmVsQhAKDl9kaXNwbGF5X29yZGVyQgwKCl9pc19hY3RpdmUihQEKFVVwZGF0ZUNpdHlHcnBjUmVxdWVzdBIPCgdjaXR5X2lkGAEgASgJEioKBXBhdGNoGAIgASgLMhsuZWtpcC5sb2NhdGlvbi52MS5DaXR5UGF0Y2gSLwoLdXBkYXRlX21hc2sYAyABKAsyGi5nb29nbGUucHJvdG9idWYuRmllbGRNYXNrIi0KGlVwZGF0ZUxvY2F0aW9uR3JwY1Jlc3BvbnNlEg8KB3N1Y2Nlc3MYASABKAgyvgoKDExvY2F0aW9uR3JwYxJ3ChJHZXRBY3RpdmVDb3VudHJpZXMSLy5la2lwLmxvY2F0aW9uLnYxLkdldEFjdGl2ZUNvdW50cmllc0dycGNSZXF1ZXN0GjAuZWtpcC5sb2NhdGlvbi52MS5HZXRBY3RpdmVDb3VudHJpZXNHcnBjUmVzcG9uc2USaQoTR2V0Q291bnRyeUJ5SXNvQ29kZRIwLmVraXAubG9jYXRpb24udjEuR2V0Q291bnRyeUJ5SXNvQ29kZUdycGNSZXF1ZXN0GiAuZWtpcC5sb2NhdGlvbi52MS5Db3VudHJ5R3JwY0R0bxKAAQoVR2V0UHJvdmluY2VzQnlDb3VudHJ5EjIuZWtpcC5sb2NhdGlvbi52MS5HZXRQcm92aW5jZXNCeUNvdW50cnlHcnBjUmVxdWVzdBozLmVraXAubG9jYXRpb24udjEuR2V0UHJvdmluY2VzQnlDb3VudHJ5R3JwY1Jlc3BvbnNlEnoKE0dldENpdGllc0J5UHJvdmluY2USMC5la2lwLmxvY2F0aW9uLnYxLkdldENpdGllc0J5UHJvdmluY2VHcnBjUmVxdWVzdBoxLmVraXAubG9jYXRpb24udjEuR2V0Q2l0aWVzQnlQcm92aW5jZUdycGNSZXNwb25zZRJlCgxTZWFyY2hDaXRpZXMSKS5la2lwLmxvY2F0aW9uLnYxLlNlYXJjaENpdGllc0dycGNSZXF1ZXN0GiouZWtpcC5sb2NhdGlvbi52MS5TZWFyY2hDaXRpZXNHcnBjUmVzcG9uc2USbwoPRmluZE5lYXJlc3RDaXR5EiwuZWtpcC5sb2NhdGlvbi52MS5GaW5kTmVhcmVzdENpdHlHcnBjUmVxdWVzdBouLmVraXAubG9jYXRpb24udjEuUmVzb2x2ZWRMb2NhdGlvbkdycGNSZXNwb25zZRJoCg1DcmVhdGVDb3VudHJ5EiouZWtpcC5sb2NhdGlvbi52MS5DcmVhdGVDb3VudHJ5R3JwY1JlcXVlc3QaKy5la2lwLmxvY2F0aW9uLnYxLkNyZWF0ZUNvdW50cnlHcnBjUmVzcG9uc2USaQoNVXBkYXRlQ291bnRyeRIqLmVraXAubG9jYXRpb24udjEuVXBkYXRlQ291bnRyeUdycGNSZXF1ZXN0GiwuZWtpcC5sb2NhdGlvbi52MS5VcGRhdGVMb2NhdGlvbkdycGNSZXNwb25zZRJrCg5DcmVhdGVQcm92aW5jZRIrLmVraXAubG9jYXRpb24udjEuQ3JlYXRlUHJvdmluY2VHcnBjUmVxdWVzdBosLmVraXAubG9jYXRpb24udjEuQ3JlYXRlUHJvdmluY2VHcnBjUmVzcG9uc2USawoOVXBkYXRlUHJvdmluY2USKy5la2lwLmxvY2F0aW9uLnYxLlVwZGF0ZVByb3ZpbmNlR3JwY1JlcXVlc3QaLC5la2lwLmxvY2F0aW9uLnYxLlVwZGF0ZUxvY2F0aW9uR3JwY1Jlc3BvbnNlEl8KCkNyZWF0ZUNpdHkSJy5la2lwLmxvY2F0aW9uLnYxLkNyZWF0ZUNpdHlHcnBjUmVxdWVzdBooLmVraXAubG9jYXRpb24udjEuQ3JlYXRlQ2l0eUdycGNSZXNwb25zZRJjCgpVcGRhdGVDaXR5EicuZWtpcC5sb2NhdGlvbi52MS5VcGRhdGVDaXR5R3JwY1JlcXVlc3QaLC5la2lwLmxvY2F0aW9uLnYxLlVwZGF0ZUxvY2F0aW9uR3JwY1Jlc3BvbnNlQhmqAhZFa2lwLkFwaS5HcnBjLkxvY2F0aW9uYgZwcm90bzM", [file_google_protobuf_field_mask]);
 
 /**
  * @generated from message ekip.location.v1.CountryGrpcDto
@@ -528,6 +530,58 @@ export const CreateCountryGrpcResponseSchema: GenMessage<CreateCountryGrpcRespon
   messageDesc(file_location, 16);
 
 /**
+ * @generated from message ekip.location.v1.CountryPatch
+ */
+export type CountryPatch = Message<"ekip.location.v1.CountryPatch"> & {
+  /**
+   * @generated from field: optional string native_name = 1;
+   */
+  nativeName?: string | undefined;
+
+  /**
+   * @generated from field: optional string english_name = 2;
+   */
+  englishName?: string | undefined;
+
+  /**
+   * @generated from field: optional string iso_code = 3;
+   */
+  isoCode?: string | undefined;
+
+  /**
+   * @generated from field: optional string phone_prefix = 4;
+   */
+  phonePrefix?: string | undefined;
+
+  /**
+   * @generated from field: optional string currency_code = 5;
+   */
+  currencyCode?: string | undefined;
+
+  /**
+   * @generated from field: optional string default_time_zone_id = 6;
+   */
+  defaultTimeZoneId?: string | undefined;
+
+  /**
+   * @generated from field: optional int32 display_order = 7;
+   */
+  displayOrder?: number | undefined;
+
+  /**
+   * @generated from field: optional bool is_active = 8;
+   */
+  isActive?: boolean | undefined;
+};
+
+/**
+ * Describes the message ekip.location.v1.CountryPatch.
+ * Use `create(CountryPatchSchema)` to create a new message.
+ */
+export const CountryPatchSchema: GenMessage<CountryPatch> = /*@__PURE__*/
+  messageDesc(file_location, 17);
+
+/**
  * @generated from message ekip.location.v1.UpdateCountryGrpcRequest
  */
 export type UpdateCountryGrpcRequest = Message<"ekip.location.v1.UpdateCountryGrpcRequest"> & {
@@ -537,44 +591,14 @@ export type UpdateCountryGrpcRequest = Message<"ekip.location.v1.UpdateCountryGr
   countryId: string;
 
   /**
-   * @generated from field: string native_name = 2;
+   * @generated from field: ekip.location.v1.CountryPatch patch = 2;
    */
-  nativeName: string;
+  patch?: CountryPatch | undefined;
 
   /**
-   * @generated from field: string english_name = 3;
+   * @generated from field: google.protobuf.FieldMask update_mask = 3;
    */
-  englishName: string;
-
-  /**
-   * @generated from field: string iso_code = 4;
-   */
-  isoCode: string;
-
-  /**
-   * @generated from field: string phone_prefix = 5;
-   */
-  phonePrefix: string;
-
-  /**
-   * @generated from field: string currency_code = 6;
-   */
-  currencyCode: string;
-
-  /**
-   * @generated from field: string default_time_zone_id = 7;
-   */
-  defaultTimeZoneId: string;
-
-  /**
-   * @generated from field: int32 display_order = 8;
-   */
-  displayOrder: number;
-
-  /**
-   * @generated from field: bool is_active = 9;
-   */
-  isActive: boolean;
+  updateMask?: FieldMask | undefined;
 };
 
 /**
@@ -582,7 +606,7 @@ export type UpdateCountryGrpcRequest = Message<"ekip.location.v1.UpdateCountryGr
  * Use `create(UpdateCountryGrpcRequestSchema)` to create a new message.
  */
 export const UpdateCountryGrpcRequestSchema: GenMessage<UpdateCountryGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_location, 17);
+  messageDesc(file_location, 18);
 
 /**
  * @generated from message ekip.location.v1.CreateProvinceGrpcRequest
@@ -619,7 +643,7 @@ export type CreateProvinceGrpcRequest = Message<"ekip.location.v1.CreateProvince
  * Use `create(CreateProvinceGrpcRequestSchema)` to create a new message.
  */
 export const CreateProvinceGrpcRequestSchema: GenMessage<CreateProvinceGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_location, 18);
+  messageDesc(file_location, 19);
 
 /**
  * @generated from message ekip.location.v1.CreateProvinceGrpcResponse
@@ -636,7 +660,39 @@ export type CreateProvinceGrpcResponse = Message<"ekip.location.v1.CreateProvinc
  * Use `create(CreateProvinceGrpcResponseSchema)` to create a new message.
  */
 export const CreateProvinceGrpcResponseSchema: GenMessage<CreateProvinceGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_location, 19);
+  messageDesc(file_location, 20);
+
+/**
+ * @generated from message ekip.location.v1.ProvincePatch
+ */
+export type ProvincePatch = Message<"ekip.location.v1.ProvincePatch"> & {
+  /**
+   * @generated from field: optional string native_name = 1;
+   */
+  nativeName?: string | undefined;
+
+  /**
+   * @generated from field: optional string english_name = 2;
+   */
+  englishName?: string | undefined;
+
+  /**
+   * @generated from field: optional int32 display_order = 3;
+   */
+  displayOrder?: number | undefined;
+
+  /**
+   * @generated from field: optional bool is_active = 4;
+   */
+  isActive?: boolean | undefined;
+};
+
+/**
+ * Describes the message ekip.location.v1.ProvincePatch.
+ * Use `create(ProvincePatchSchema)` to create a new message.
+ */
+export const ProvincePatchSchema: GenMessage<ProvincePatch> = /*@__PURE__*/
+  messageDesc(file_location, 21);
 
 /**
  * @generated from message ekip.location.v1.UpdateProvinceGrpcRequest
@@ -648,24 +704,14 @@ export type UpdateProvinceGrpcRequest = Message<"ekip.location.v1.UpdateProvince
   provinceId: string;
 
   /**
-   * @generated from field: string native_name = 2;
+   * @generated from field: ekip.location.v1.ProvincePatch patch = 2;
    */
-  nativeName: string;
+  patch?: ProvincePatch | undefined;
 
   /**
-   * @generated from field: string english_name = 3;
+   * @generated from field: google.protobuf.FieldMask update_mask = 3;
    */
-  englishName: string;
-
-  /**
-   * @generated from field: int32 display_order = 4;
-   */
-  displayOrder: number;
-
-  /**
-   * @generated from field: bool is_active = 5;
-   */
-  isActive: boolean;
+  updateMask?: FieldMask | undefined;
 };
 
 /**
@@ -673,7 +719,7 @@ export type UpdateProvinceGrpcRequest = Message<"ekip.location.v1.UpdateProvince
  * Use `create(UpdateProvinceGrpcRequestSchema)` to create a new message.
  */
 export const UpdateProvinceGrpcRequestSchema: GenMessage<UpdateProvinceGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_location, 20);
+  messageDesc(file_location, 22);
 
 /**
  * @generated from message ekip.location.v1.CreateCityGrpcRequest
@@ -730,7 +776,7 @@ export type CreateCityGrpcRequest = Message<"ekip.location.v1.CreateCityGrpcRequ
  * Use `create(CreateCityGrpcRequestSchema)` to create a new message.
  */
 export const CreateCityGrpcRequestSchema: GenMessage<CreateCityGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_location, 21);
+  messageDesc(file_location, 23);
 
 /**
  * @generated from message ekip.location.v1.CreateCityGrpcResponse
@@ -747,7 +793,54 @@ export type CreateCityGrpcResponse = Message<"ekip.location.v1.CreateCityGrpcRes
  * Use `create(CreateCityGrpcResponseSchema)` to create a new message.
  */
 export const CreateCityGrpcResponseSchema: GenMessage<CreateCityGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_location, 22);
+  messageDesc(file_location, 24);
+
+/**
+ * @generated from message ekip.location.v1.CityPatch
+ */
+export type CityPatch = Message<"ekip.location.v1.CityPatch"> & {
+  /**
+   * @generated from field: optional string native_name = 1;
+   */
+  nativeName?: string | undefined;
+
+  /**
+   * @generated from field: optional string english_name = 2;
+   */
+  englishName?: string | undefined;
+
+  /**
+   * @generated from field: optional double latitude = 3;
+   */
+  latitude?: number | undefined;
+
+  /**
+   * @generated from field: optional double longitude = 4;
+   */
+  longitude?: number | undefined;
+
+  /**
+   * @generated from field: optional double default_zoom_level = 5;
+   */
+  defaultZoomLevel?: number | undefined;
+
+  /**
+   * @generated from field: optional int32 display_order = 6;
+   */
+  displayOrder?: number | undefined;
+
+  /**
+   * @generated from field: optional bool is_active = 7;
+   */
+  isActive?: boolean | undefined;
+};
+
+/**
+ * Describes the message ekip.location.v1.CityPatch.
+ * Use `create(CityPatchSchema)` to create a new message.
+ */
+export const CityPatchSchema: GenMessage<CityPatch> = /*@__PURE__*/
+  messageDesc(file_location, 25);
 
 /**
  * @generated from message ekip.location.v1.UpdateCityGrpcRequest
@@ -759,39 +852,14 @@ export type UpdateCityGrpcRequest = Message<"ekip.location.v1.UpdateCityGrpcRequ
   cityId: string;
 
   /**
-   * @generated from field: string native_name = 2;
+   * @generated from field: ekip.location.v1.CityPatch patch = 2;
    */
-  nativeName: string;
+  patch?: CityPatch | undefined;
 
   /**
-   * @generated from field: string english_name = 3;
+   * @generated from field: google.protobuf.FieldMask update_mask = 3;
    */
-  englishName: string;
-
-  /**
-   * @generated from field: double latitude = 4;
-   */
-  latitude: number;
-
-  /**
-   * @generated from field: double longitude = 5;
-   */
-  longitude: number;
-
-  /**
-   * @generated from field: double default_zoom_level = 6;
-   */
-  defaultZoomLevel: number;
-
-  /**
-   * @generated from field: int32 display_order = 7;
-   */
-  displayOrder: number;
-
-  /**
-   * @generated from field: bool is_active = 8;
-   */
-  isActive: boolean;
+  updateMask?: FieldMask | undefined;
 };
 
 /**
@@ -799,7 +867,7 @@ export type UpdateCityGrpcRequest = Message<"ekip.location.v1.UpdateCityGrpcRequ
  * Use `create(UpdateCityGrpcRequestSchema)` to create a new message.
  */
 export const UpdateCityGrpcRequestSchema: GenMessage<UpdateCityGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_location, 23);
+  messageDesc(file_location, 26);
 
 /**
  * @generated from message ekip.location.v1.UpdateLocationGrpcResponse
@@ -816,7 +884,7 @@ export type UpdateLocationGrpcResponse = Message<"ekip.location.v1.UpdateLocatio
  * Use `create(UpdateLocationGrpcResponseSchema)` to create a new message.
  */
 export const UpdateLocationGrpcResponseSchema: GenMessage<UpdateLocationGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_location, 24);
+  messageDesc(file_location, 27);
 
 /**
  * @generated from service ekip.location.v1.LocationGrpc

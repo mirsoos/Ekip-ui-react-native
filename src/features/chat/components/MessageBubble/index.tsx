@@ -251,7 +251,7 @@ export const MessageBubble = React.memo(function MessageBubble({
             </Text>
           )}
 
-          <View ref={bubbleRef} style={isSelected ? styles.bubbleFocused : undefined} collapsable={false}>
+          <View ref={bubbleRef} style={isSelected ? styles.bubbleFocused : undefined}>
             <Pressable
               onPress={handlePress}
               onLongPress={handleLongPress}

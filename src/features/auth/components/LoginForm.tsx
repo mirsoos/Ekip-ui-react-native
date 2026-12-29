@@ -74,12 +74,16 @@ export function LoginForm({
           : LoginIdentifierType.PHONE_NUMBER;
 
     try {
-      const { profile } = await authService.loginWithPassword({
+      const result = await authService.loginWithPassword({
         identifierType,
         identifier: activeIdentifier,
         password,
       });
-      await completeAuth(profile, { isNewUser: false });
+      if ('challengeToken' in result) {
+        onRequestOtpLogin(result);
+        return;
+      }
+      await completeAuth(result.profile, { isNewUser: false });
       onSuccess();
     } catch (err) {
       const parsed = parseGrpcError(err, language);

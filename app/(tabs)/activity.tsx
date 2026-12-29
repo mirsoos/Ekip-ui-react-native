@@ -3,12 +3,14 @@ import { useRouter } from 'expo-router';
 import { ActivityScreen, ActivityHeader } from '@/src/features/activity';
 import { ScreenLayout } from '@/src/components/common/ScreenLayout';
 import { useAuthStore } from '@/src/store/authStore';
+import { useEkipStore } from '@/src/store/ekipStore';
 import { useNotificationStore } from '@/src/store/notificationStore';
 
 export default function ActivityRoute() {
   const router = useRouter();
   const me = useAuthStore((s) => s.me);
-  const unreadCount = useNotificationStore((s) => s.notifications.filter((n) => !n.is_read).length);
+  const upsertGroup = useEkipStore((s) => s.upsertGroup);
+  const unreadCount = useNotificationStore((s) => s.unreadCount);
   const openNotifications = useNotificationStore((s) => s.openSheet);
   const [tab, setTab] = useState('created');
 
@@ -28,7 +30,10 @@ export default function ActivityRoute() {
       <ActivityScreen
         tab={tab}
         onChangeTab={setTab}
-        onOpenGroup={(g) => router.push({ pathname: '/group/[id]', params: { id: g.id } })}
+        onOpenGroup={(g) => {
+          upsertGroup(g);
+          router.push({ pathname: '/group/[id]', params: { id: g.id } });
+        }}
         onOpenProfile={(uid) => router.push({ pathname: '/profile/[id]', params: { id: uid } })}
         onOpenNotifications={openNotifications}
       />

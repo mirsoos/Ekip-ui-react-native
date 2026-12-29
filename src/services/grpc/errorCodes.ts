@@ -7,6 +7,18 @@ const DOMAIN_ERROR_MESSAGES: Record<string, Record<ErrorLanguage, string>> = {
     fa: 'خطای غیرمنتظره‌ای در سرور رخ داد. لطفاً دوباره تلاش کنید.',
     en: 'An unexpected server error occurred. Please try again.',
   },
+  'AUTH.OAUTH_EMAIL_UNVERIFIED': {
+    fa: 'ابتدا ایمیل حساب خود را در گوگل تأیید کنید و دوباره وارد شوید.',
+    en: 'Verify your email with Google before signing in again.',
+  },
+  'AUTH.REGISTRATION_PROOF_INVALID': {
+    fa: 'ایمیل و شماره واردشده را دوباره تأیید کنید.',
+    en: 'Verify each supplied contact again.',
+  },
+  'AUTH.PRIMARY_LOGIN_REQUIRED': {
+    fa: 'ورود دومرحله‌ای فعال است. ابتدا با رمز عبور یا گوگل وارد شوید.',
+    en: 'Two-factor authentication is enabled. Sign in with your password or Google first.',
+  },
   'AUTH.INVALID_CREDENTIALS': {
     fa: 'نام کاربری یا رمز عبور اشتباه است.',
     en: 'Invalid username or password.',

@@ -1,9 +1,8 @@
 // --- START OF FILE PrivacyScreen.tsx ---
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, BackHandler } from 'react-native';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, BackHandler, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppData } from '@/src/lib/appData';
 import { GlassCard, GlassButton, GlassAvatar } from '@/src/components/glass';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { GlassSheet } from '@/src/components/common';
@@ -13,6 +12,9 @@ import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import { profileService } from '@/src/features/profile/services/profileService';
+import { useAuthStore } from '@/src/store/authStore';
 
 interface PrivacyScreenProps {
   onBack: () => void;
@@ -26,25 +28,7 @@ interface BlockedUser {
   name: string;
   username: string;
   avatar: string;
-  blockedDate: string;
 }
-
-const INITIAL_BLOCKED_USERS: BlockedUser[] = [
-  {
-    id: 'block-1',
-    name: 'داریوش ونس',
-    username: 'darius_v',
-    avatar: 'https://images.pexels.com/photos/91227/pexels-photo-91227.jpeg?auto=compress&cs=tinysrgb&w=256&h=256&fit=crop',
-    blockedDate: '۱۴ دی ۱۴۰۳',
-  },
-  {
-    id: 'block-2',
-    name: 'ساشا میلر',
-    username: 'sasham',
-    avatar: 'https://images.pexels.com/photos/1036623/pexels-photo-1036623.jpeg?auto=compress&cs=tinysrgb&w=256&h=256&fit=crop',
-    blockedDate: '۲ آذر ۱۴۰۳',
-  },
-];
 
 const Eye = getIcon('Eye');
 const EyeOff = getIcon('EyeOff');
@@ -52,16 +36,71 @@ const Ban = getIcon('Ban');
 
 export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
   const insets = useSafeAreaInsets();
-  const { addNotification } = useAppData();
   const { colors } = useTheme();
-  const { isRTL } = useI18n();
+  const { isRTL, language, t } = useI18n();
   const { showToast } = useToast();
+  const myUserId = useAuthStore((s) => s.me.id);
 
   const [ghostMode, setGhostMode] = useState(false);
   const [privateProfile, setPrivateProfile] = useState(false);
   const [discoverySearch, setDiscoverySearch] = useState(true);
   const [showOnlineStatus, setShowOnlineStatus] = useState(true);
   const [showInAttendeeList, setShowInAttendeeList] = useState(true);
+
+  useEffect(() => {
+    if (!myUserId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await profileService.getUserProfile(myUserId);
+        if (cancelled) return;
+        setDiscoverySearch(res.isSearchable);
+        setShowOnlineStatus(res.showLastSeen);
+      } catch {
+        // Keep default display values when privacy lookup fails.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [myUserId]);
+
+  const persistPrivacy = useCallback(
+    async (next: { isSearchable?: boolean; showLastSeen?: boolean }) => {
+      try {
+        await profileService.updateProfilePrivacy(next);
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+        // Reload actual values on failure.
+        if (myUserId) {
+          profileService
+            .getUserProfile(myUserId)
+            .then((res) => {
+              setDiscoverySearch(res.isSearchable);
+              setShowOnlineStatus(res.showLastSeen);
+            })
+            .catch(() => {});
+        }
+      }
+    },
+    [language, myUserId, showToast]
+  );
+
+  const handleToggleSearchable = useCallback(
+    (val: boolean) => {
+      setDiscoverySearch(val);
+      void persistPrivacy({ isSearchable: val });
+    },
+    [persistPrivacy]
+  );
+
+  const handleToggleLastSeen = useCallback(
+    (val: boolean) => {
+      setShowOnlineStatus(val);
+      void persistPrivacy({ showLastSeen: val });
+    },
+    [persistPrivacy]
+  );
   const [preciseLocation, setPreciseLocation] = useState(false);
   const [showCityNeighborhood, setShowCityNeighborhood] = useState(true);
 
@@ -69,7 +108,8 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
   const [inviteAudience, setInviteAudience] = useState<InviteAudience>('verified');
 
   const [showBlockedSheet, setShowBlockedSheet] = useState(false);
-  const [blockedList, setBlockedList] = useState<BlockedUser[]>(INITIAL_BLOCKED_USERS);
+  const [blockedList, setBlockedList] = useState<BlockedUser[]>([]);
+  const [blockedListState, setBlockedListState] = useState<'loading' | 'ready' | 'error'>('loading');
   const ChevronIcon = isRTL ? Icons.ChevronLeft : Icons.ChevronRight;
 
   useEffect(() => {
@@ -86,18 +126,37 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
     };
   }, [onBack, showBlockedSheet]);
 
-  const handleUnblockUser = (id: string, name: string) => {
-    setBlockedList((prev) => prev.filter((u) => u.id !== id));
-    showToast(isRTL ? `مسدودی کاربر «${name}» برداشته شد` : `Unblocked ${name}`);
-    addNotification({
-      type: 'system',
-      title: isRTL ? 'رفع مسدودی کاربر' : 'Operator Unblocked',
-      body: isRTL
-        ? `محدودیت دسترسی ${name} برداشته شد.`
-        : `${name} was removed from your restriction blacklist.`,
-      icon: 'UserCheck',
-    });
-  };
+  const loadBlockedUsers = useCallback(async () => {
+    setBlockedListState('loading');
+    try {
+      const result = await profileService.getBlockedUsers({ pageSize: 50 });
+      setBlockedList(result.items.map((item) => ({
+        id: item.userId,
+        name: `${item.firstName} ${item.lastName}`.trim() || item.username,
+        username: item.username,
+        avatar: item.avatarUrl ?? '',
+      })));
+      setBlockedListState('ready');
+    } catch (err) {
+      setBlockedListState('error');
+      showToast(parseGrpcError(err, language).message, 'error');
+    }
+  }, [language, showToast]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => void loadBlockedUsers(), 0);
+    return () => clearTimeout(timer);
+  }, [loadBlockedUsers]);
+
+  const handleUnblockUser = useCallback(async (id: string, name: string) => {
+    try {
+      await profileService.unblockUser(id);
+      setBlockedList((prev) => prev.filter((user) => user.id !== id));
+      showToast(isRTL ? `مسدودی کاربر «${name}» برداشته شد` : `Unblocked ${name}`, 'success');
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    }
+  }, [isRTL, language, showToast]);
 
   const dmOptions = useMemo(
     () => [
@@ -222,7 +281,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
             </View>
             <LiquidGlassToggle
               checked={discoverySearch}
-              onChange={setDiscoverySearch}
+              onChange={handleToggleSearchable}
               size="sm"
             />
           </View>
@@ -242,7 +301,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
             </View>
             <LiquidGlassToggle
               checked={showOnlineStatus}
-              onChange={setShowOnlineStatus}
+              onChange={handleToggleLastSeen}
               size="sm"
             />
           </View>
@@ -364,7 +423,10 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
         <GlassCard style={styles.cardSection}>
           <TouchableOpacity
             style={[styles.blockedRow, { flexDirection: rowDir }]}
-            onPress={() => setShowBlockedSheet(true)}
+            onPress={() => {
+              setShowBlockedSheet(true);
+              void loadBlockedUsers();
+            }}
           >
             <View style={[styles.iconBox, { backgroundColor: colors.glassPillBg }]}>
               <Ban size={18} color={colors.danger} />
@@ -374,7 +436,9 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
                 {isRTL ? 'کاربران مسدود شده' : 'Blocked Operators'}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL
+                {blockedListState === 'loading'
+                  ? t('privacy.blockedLoading')
+                  : isRTL
                   ? `${blockedList.length} کاربر در لیست مسدود`
                   : `${blockedList.length} accounts restricted`}
               </Text>
@@ -391,7 +455,18 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
         title={isRTL ? 'کاربران مسدود شده' : 'Blocked Operators'}
       >
         <View style={{ paddingVertical: spacing.sm }}>
-          {blockedList.length === 0 ? (
+          {blockedListState === 'loading' ? (
+            <ActivityIndicator size="small" color={colors.brandPink} />
+          ) : blockedListState === 'error' ? (
+            <View style={{ alignItems: 'center', gap: spacing.sm }}>
+              <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
+                {isRTL ? 'بارگذاری فهرست مسدودشدگان ناموفق بود.' : 'Could not load blocked users.'}
+              </Text>
+              <GlassButton variant="secondary" size="sm" onPress={() => void loadBlockedUsers()}>
+                {isRTL ? 'تلاش دوباره' : 'Retry'}
+              </GlassButton>
+            </View>
+          ) : blockedList.length === 0 ? (
             <View style={{ paddingVertical: spacing.xxl, alignItems: 'center' }}>
               <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
                 {isRTL ? 'هیچ کاربری در لیست مسدودی نیست' : 'No blocked accounts'}

@@ -10,8 +10,8 @@ export default function AuthRoute() {
   const { isDark } = useTheme();
 
   const handleComplete = useCallback(
-    (isNewUser = false) => {
-      router.replace(isNewUser ? '/onboarding' : '/(tabs)/discover');
+    () => {
+      router.replace('/');
     },
     [router]
   );

@@ -1,11 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Keyboard } from 'react-native';
+import { ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Keyboard, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AIChatBubble } from '../components/AIChatBubble';
 import { AITypingIndicator } from '../components/AITypingIndicator';
 import { useI18n } from '@/src/lib/i18n';
 import { spacing, sharedStyles } from '@/src/lib/theme';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { createIdempotencyKey, parseGrpcError } from '@/src/services/grpc';
+import { aiService, AiContextMode, type AiConversationSummary, type AiQuotaStatus } from '../services/aiService';
 
 interface AIMessage {
   id: string;
@@ -32,83 +34,10 @@ const suggestionsFa = [
   'چطور یک اکیپ پرطرفدار بسازم؟',
 ];
 
-const aiResponsesEn: Record<string, { body: string; chips?: string[] }> = {
-  'ideas for weekend hangouts': {
-    body: "Here are some awesome hangout ideas for your weekend:\n\n1. **Boardgame & Coffee**: Book a cozy boardgame cafe in the afternoon for games like Catan or Avalon (5-8 friends).\n2. **Morning Hiking**: Gentle walk from Velenjak to Tochal Station 5 with group breakfast and hot tea.\n3. **Street Photography Walk**: Casual afternoon stroll exploring historical spots with fellow photography enthusiasts.\n\nWould you like me to draft an invite description for any of these?",
-    chips: ['Boardgame Night', 'Tochal Hike', 'Photography Walk'],
-  },
-  'recommend active ekips in my city': {
-    body: "Checking active community hangouts:\n\n• Boardgame Night — Thursday at Fekri Cafe\n• Morning Tochal Hiking — Friday 6:30 AM\n• Street Photography & 30 Tir Walk — Saturday 4:00 PM\n• Running & Cycling around Chitgar Lake\n\nWould you like more details on any of these groups?",
-    chips: ['Boardgame Night', 'Tochal Hike', 'Chitgar Lake'],
-  },
-  'best cafes and meeting spots': {
-    body: "Top recommended spots for group hangouts:\n\n• **Enghelab / Vesal**: Cozy cafes with spacious tables perfect for boardgames and team chats.\n• **BAM Tehran (Velenjak)**: The classic meeting point for fresh mountain air and weekend walks.\n• **Chitgar Lake**: Ideal for outdoor cycling, jogging, and scenic tea breaks.\n• **Saadat Abad**: Great Escape Room venues and mafia game spaces.",
-    chips: ['Enghelab Cafes', 'BAM Tehran', 'Chitgar Lake'],
-  },
-  'how to create an attractive ekip?': {
-    body: "Here are 4 tips to make your Ekip fill up fast:\n\n1. **Friendly & Specific Title**: e.g. 'Thursday Evening Boardgames' rather than just 'Games'.\n2. **Clear Vibes**: Mention what you will do (e.g., 'Beginners welcome, we teach the rules first!').\n3. **Exact Spot & Time**: A specific cafe and start time builds instant trust.\n4. **Add 3-5 Tags**: Like #Boardgames #Coffee #Weekend to help people find you.",
-    chips: ['Create Ekip Now', 'More Tips'],
-  },
-  default: {
-    body: "Hello! I am your Ekip AI Assistant. I can help you:\n\n• Brainstorm fun ideas for hangouts and weekend plans\n• Find active groups and cool cafes in your area\n• Write an inviting description for your new Ekip\n• Connect with people sharing your hobbies\n\nHow can I help you today?",
-    chips: ['Ideas for weekend hangouts', 'Recommend active Ekips', 'Best cafes and meeting spots'],
-  },
-};
-
-const aiResponsesFa: Record<string, { body: string; chips?: string[] }> = {
-  'ایده برای دورهمی آخر هفته': {
-    body: "با توجه به علایق و سبک زندگی، این چند ایده فوق‌العاده‌ست:\n\n۱. **دورهمی بوردگیم عصرگاهی**: رزرو میز در یک کافه بوردگیم دنج برای بازی‌های آوالون، کاتان یا کودتا (۵ تا ۸ نفر).\n۲. **کوهنوردی صبح جمعه**: پیاده‌روی سبک از ولنجک به سمت ایستگاه پنج توچال همراه با صبحانه و چای زغالی دسته‌جمعی.\n۳. **عکاسی خیابانی و کافه‌گردی**: گشت عصرگاهی در خیابان ۳۰ تیر و بافت تاریخی شهر.\n۴. **ورزش گروهی**: دویدن یا دوچرخه‌سواری دور دریاچه چیتگر.\n\nدوست داری برات متن دعوت یا جزئیات کدوم برنامه رو آماده کنم؟",
-    chips: ['دورهمی بوردگیم', 'کوهنوردی توچال', 'عکاسی ۳۰ تیر'],
-  },
-  'پیشنهاد اکیپ در شهر من': {
-    body: "بررسی اکیپ‌های فعال و پرطرفدار نزدیک شما:\n\n• **بوردگیم و کافه‌گردی** — عصر پنجشنبه در خیابان انقلاب\n• **کوهنوردی توچال** — جمعه صبح ساعت ۶:۳۰ دم بام تهران\n• **عکاسی خیابانی ۳۰ تیر** — عصر شنبه\n• **دوچرخه‌سواری و دویدن** — دور دریاچه چیتگر\n\nمایلید جزئیات یا شرایط عضویت کدوم اکیپ رو ببینید؟",
-    chips: ['بوردگیم پنجشنبه', 'کوه توچال', 'دوچرخه چیتگر'],
-  },
-  'بهترین کافه‌ها برای دورهمی': {
-    body: "چند لوکیشن عالی و محبوب برای دورهمی‌های اکیپ:\n\n• **خیابان انقلاب و وصال**: کافه‌های بوردگیم بزرگ با میزهای مناسب بازی گروهی\n• **بام تهران (ولنجک)**: بهترین محل برای قرارهای هایکینگ و کوه صبحگاهی\n• **دریاچه چیتگر**: عالی برای دورهمی‌های ورزشی، دویدن و هوای آزاد\n• **سعادت‌آباد و شهرک غرب**: بهترین مجموعه‌های اتاق فرار (Escape Room) و بازی مافیا",
-    chips: ['کافه‌های انقلاب', 'بام تهران', 'دریاچه چیتگر'],
-  },
-  'چطور یک اکیپ پرطرفدار بسازم؟': {
-    body: "برای اینکه اکیپت سریع پر بشه و اعضای باحال پیدا کنی:\n\n۱. **عنوان دوستانه و مشخص**: مثل «بوردگیم و کافه عصر پنجشنبه»\n۲. **شرح دقیق برنامه**: بنویس چه بازی‌هایی قراره انجام بشه (مثلاً «قبل از بازی آموزش می‌دیم!»)\n۳. **محل قرار و ساعت دقیق**: انتخاب یک کافه مشخص و ساعت دقیق به بچه‌ها اطمینان میده\n۴. **انتخاب تگ‌های مرتبط**: ۳ تا ۵ تگ مثل #کافه #بوردگیم #دورهمی اضافه کن.",
-    chips: ['ساخت اکیپ جدید', 'ایده‌های بیشتر'],
-  },
-  default: {
-    body: "سلام! من دستیار هوشمند اکیپ هستم. می‌تونم کمکت کنم:\n\n• ایده برای دورهمی و برنامه‌های آخر هفته بگیری\n• بهترین اکیپ‌ها و کافه‌های شهرت رو پیدا کنی\n• یک متن جذاب و خودمانی برای دعوت دوستان به اکیپت بنویسی\n• دوستان هم‌سلیقه پیدا کنی\n\nامروز چه برنامه‌ای تو ذهنته؟",
-    chips: ['ایده برای دورهمی آخر هفته', 'پیشنهاد اکیپ در شهر من', 'بهترین کافه‌ها برای دورهمی'],
-  },
-};
-
-function getAIResponse(input: string, isRTL: boolean): { body: string; chips?: string[] } {
-  const lower = input.toLowerCase();
-  if (isRTL) {
-    if (lower.includes('ایده') || lower.includes('آخر هفته') || lower.includes('برنامه')) {
-      return aiResponsesFa['ایده برای دورهمی آخر هفته'];
-    }
-    if (lower.includes('پیشنهاد') || lower.includes('شهر') || lower.includes('منطقه') || lower.includes('اکیپ')) {
-      return aiResponsesFa['پیشنهاد اکیپ در شهر من'];
-    }
-    if (lower.includes('کافه') || lower.includes('محل') || lower.includes('مکان') || lower.includes('قرار')) {
-      return aiResponsesFa['بهترین کافه‌ها برای دورهمی'];
-    }
-    if (lower.includes('جذاب') || lower.includes('پرطرفدار') || lower.includes('ساخت') || lower.includes('نکته')) {
-      return aiResponsesFa['چطور یک اکیپ پرطرفدار بسازم؟'];
-    }
-    return aiResponsesFa.default;
-  }
-
-  if (lower.includes('idea') || lower.includes('weekend') || lower.includes('hangout')) {
-    return aiResponsesEn['ideas for weekend hangouts'];
-  }
-  if (lower.includes('recommend') || lower.includes('city') || lower.includes('squad') || lower.includes('ekip')) {
-    return aiResponsesEn['recommend active ekips in my city'];
-  }
-  if (lower.includes('cafe') || lower.includes('spot') || lower.includes('location')) {
-    return aiResponsesEn['best cafes and meeting spots'];
-  }
-  if (lower.includes('attractive') || lower.includes('create') || lower.includes('tip')) {
-    return aiResponsesEn['how to create an attractive ekip?'];
-  }
-  return aiResponsesEn.default;
+function getFallbackReply(isRTL: boolean): string {
+  return isRTL
+    ? 'متاسفانه در حال حاضر نمی‌توانم پاسخ دهم. لطفاً دوباره تلاش کنید.'
+    : 'Sorry, I could not respond right now. Please try again.';
 }
 
 export const AIAssistant = React.memo(
@@ -131,9 +60,26 @@ export const AIAssistant = React.memo(
     },
   ]);
   const [typing, setTyping] = useState(false);
+  const [quota, setQuota] = useState<AiQuotaStatus | null>(null);
+  const [conversations, setConversations] = useState<AiConversationSummary[]>([]);
   const scrollRef = useRef<any>(null);
   const replyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keyboardScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const conversationIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([aiService.getQuotaStatus(), aiService.getConversations({ pageSize: 10 })])
+      .then(([quotaStatus, conversationPage]) => {
+        if (cancelled) return;
+        setQuota(quotaStatus);
+        setConversations(conversationPage.items);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -152,22 +98,79 @@ export const AIAssistant = React.memo(
     scrollRef.current?.scrollToEnd({ animated: true });
   }, [messages.length, typing]);
 
-  const send = (text: string) => {
-    if (!text.trim()) return;
-    const userMsg: AIMessage = { id: `u-${Date.now()}`, role: 'user', body: text };
+  const send = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const userMsg: AIMessage = { id: `u-${Date.now()}`, role: 'user', body: trimmed };
     setMessages((prev) => [...prev, userMsg]);
     setTyping(true);
 
-    if (replyTimeoutRef.current) {
-      clearTimeout(replyTimeoutRef.current);
-    }
-    replyTimeoutRef.current = setTimeout(() => {
-      replyTimeoutRef.current = null;
-      const res = getAIResponse(text, isRTL);
-      const aiMsg: AIMessage = { id: `a-${Date.now()}`, role: 'ai', body: res.body, chips: res.chips };
+    try {
+      if (!conversationIdRef.current) {
+        conversationIdRef.current = await aiService.startConversation({
+          contextMode: AiContextMode.GENERAL_COMPANION,
+        });
+      }
+      const res = await aiService.sendMessage({
+        conversationId: conversationIdRef.current,
+        idempotencyKey: createIdempotencyKey(),
+        content: trimmed,
+      });
+      conversationIdRef.current = res.conversationId || conversationIdRef.current;
+      const aiMsg: AIMessage = {
+        id: res.assistantMessageId || `a-${Date.now()}`,
+        role: 'ai',
+        body: res.replyContent,
+      };
       setMessages((prev) => [...prev, aiMsg]);
+      setQuota((prev) => prev ? { ...prev, remainingToday: res.remainingDailyQuota } : prev);
+      void aiService.getConversations({ pageSize: 10 }).then((page) => setConversations(page.items)).catch(() => {});
+    } catch (err) {
+      const errorMsg: AIMessage = {
+        id: `a-err-${Date.now()}`,
+        role: 'ai',
+        body: parseGrpcError(err, isRTL ? 'fa' : 'en').message || getFallbackReply(isRTL),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setTyping(false);
-    }, 800);
+    }
+  };
+
+  const handleSelectConversation = async (conversation: AiConversationSummary) => {
+    conversationIdRef.current = conversation.id;
+    setTyping(true);
+    try {
+      const page = await aiService.getConversationMessages({ conversationId: conversation.id, pageSize: 50 });
+      const restored = [...page.items]
+        .sort((a, b) => Date.parse(a.createdAtIso) - Date.parse(b.createdAtIso))
+        .map((item): AIMessage => ({
+          id: item.id,
+          role: item.sentByUser ? 'user' : 'ai',
+          body: item.content,
+        }));
+      setMessages(restored);
+    } catch (err) {
+      setMessages((prev) => [...prev, {
+        id: `history-error-${Date.now()}`,
+        role: 'ai',
+        body: parseGrpcError(err, isRTL ? 'fa' : 'en').message || getFallbackReply(isRTL),
+      }]);
+    } finally {
+      setTyping(false);
+    }
+  };
+
+  const handleNewConversation = () => {
+    conversationIdRef.current = null;
+    setMessages([{
+      id: `init-${Date.now()}`,
+      role: 'ai',
+      body: isRTL
+        ? 'سلام! من دستیار هوشمند اکیپ هستم. چه کمکی از دستم برمی‌آید؟'
+        : "Hi! I'm your Ekip AI Assistant. How can I help you today?",
+      chips: suggestions.slice(0, 2),
+    }]);
   };
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -209,6 +212,27 @@ export const AIAssistant = React.memo(
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.container}
     >
+      {quota && (
+        <Text style={styles.quotaText}>
+          {isRTL
+            ? `سهمیه‌ی امروز: ${quota.remainingToday} از ${quota.dailyLimit}`
+            : `AI quota today: ${quota.remainingToday} of ${quota.dailyLimit} remaining`}
+        </Text>
+      )}
+      {conversations.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.historyRow}>
+          <TouchableOpacity onPress={handleNewConversation} style={styles.historyChip}>
+            <Text style={styles.historyText}>{isRTL ? 'گفتگوی جدید' : 'New chat'}</Text>
+          </TouchableOpacity>
+          {conversations.map((conversation) => (
+            <TouchableOpacity key={conversation.id} onPress={() => void handleSelectConversation(conversation)} style={styles.historyChip}>
+              <Text numberOfLines={1} style={styles.historyText}>
+                {conversation.title || new Date(conversation.lastActivityAtIso || conversation.createdAtIso).toLocaleDateString(isRTL ? 'fa-IR' : 'en-US')}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
       <ScrollView
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
@@ -244,5 +268,27 @@ const styles = StyleSheet.create({
   messagesContent: {
     paddingBottom: spacing.bottomNavClearance,
     paddingHorizontal: spacing.screenPadding,
+  },
+  quotaText: {
+    paddingHorizontal: spacing.screenPadding,
+    paddingVertical: spacing.xs,
+    fontSize: 11,
+    opacity: 0.75,
+  },
+  historyRow: {
+    paddingHorizontal: spacing.screenPadding,
+    gap: spacing.xs,
+    paddingBottom: spacing.xs,
+  },
+  historyChip: {
+    maxWidth: 180,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: 14,
+    backgroundColor: 'rgba(128, 128, 128, 0.16)',
+  },
+  historyText: {
+    fontSize: 11,
+    color: '#808080',
   },
 });

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, Platform, I18nManager } from 'react-native';
+import { AppState, View, StyleSheet, Platform, I18nManager } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,7 +10,7 @@ import { useFonts } from 'expo-font';
 import { ThemeProvider, useTheme } from '@/src/lib/theme';
 import { I18nProvider } from '@/src/lib/i18n';
 import { AppDataProvider } from '@/src/lib/appData';
-import { ToastProvider } from '@/src/lib/ToastContext';
+import { ToastProvider, useToast } from '@/src/lib/ToastContext';
 import { ErrorBoundary as ReactErrorBoundary, DedicatedErrorSheet } from '@/src/components/common/ErrorBoundary';
 import { AppChrome } from '@/src/components/common/AppChrome';
 import { AuroraBackground } from '@/src/components/AuroraBackground';
@@ -18,6 +18,10 @@ import { NotificationsSheet } from '@/src/features/notifications';
 import { Loading } from '@/src/features/auth';
 import { useAuthStore } from '@/src/store/authStore';
 import { useNotificationStore } from '@/src/store/notificationStore';
+import { useConversationStore } from '@/src/store/conversationStore';
+import { useChatStore } from '@/src/features/chat/store/chatStore';
+import { mapRealtimeNotification } from '@/src/features/notifications/services/notificationService';
+import { startEkipRealtime, stopEkipRealtime, type RealtimeChatMessagePayload } from '@/src/services/ekipRealtime';
 
 if (Platform.OS !== 'web') {
   try {
@@ -85,11 +89,14 @@ function NavigationGuard({ isLoading }: { isLoading: boolean }) {
 
 function MainLayout() {
   const router = useRouter();
+  const { showToast } = useToast();
   const { isDark } = useTheme();
   const isSheetOpen = useNotificationStore((s) => s.isSheetOpen);
   const closeSheet = useNotificationStore((s) => s.closeSheet);
   const isHydrated = useAuthStore((s) => s.isHydrated);
   const bootstrapSession = useAuthStore((s) => s.bootstrapSession);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const currentUserId = useAuthStore((s) => s.me.id);
   const [fontsLoaded] = useFonts({
     IranianSans: require('../assets/fonts/IranianSans.ttf'),
     'Iranian Sans': require('../assets/fonts/IranianSans.ttf'),
@@ -99,6 +106,87 @@ function MainLayout() {
   useEffect(() => {
     void bootstrapSession();
   }, [bootstrapSession]);
+
+  const syncRealtimeState = useCallback(async () => {
+    await Promise.all([
+      useNotificationStore.getState().fetchUnreadCount().catch(() => {}),
+      useConversationStore.getState().fetchConversations().catch(() => {}),
+    ]);
+    const activeConversationId = useChatStore.getState().activeConversationId;
+    if (activeConversationId && currentUserId) {
+      await useChatStore.getState().refreshConversationMessages(activeConversationId, currentUserId).catch(() => {});
+      useChatStore.getState().markConversationAsRead(activeConversationId);
+      useConversationStore.getState().markConversationReadLocal(activeConversationId);
+    }
+  }, [currentUserId]);
+
+  const handleRealtimeChatMessage = useCallback((payload: RealtimeChatMessagePayload) => {
+    if (!currentUserId) return;
+    const active = useChatStore.getState().activeConversationId === payload.conversationId;
+    useConversationStore.getState().receiveRealtimeMessage({
+      ...payload,
+      currentUserId,
+      isActive: active,
+    });
+    if (active) {
+      void useChatStore.getState()
+        .refreshConversationMessages(payload.conversationId, currentUserId)
+        .then(() => {
+          if (payload.senderId !== currentUserId) {
+            useChatStore.getState().markConversationAsRead(payload.conversationId);
+            useConversationStore.getState().markConversationReadLocal(payload.conversationId);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [currentUserId]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) {
+      void stopEkipRealtime();
+      return;
+    }
+
+    const isSafeDeepLink = (path?: string | null) => {
+      if (!path || !path.startsWith('/') || path.startsWith('//') || path.includes('\\') ||
+        path.split(/[/?#]/).includes('..') || /^[a-z][a-z\d+.-]*:/i.test(path)) return false;
+      const route = path.split(/[?#]/)[0];
+      return /^\/(?:chat|group|profile)\/[^/]+$/.test(route) ||
+        /^\/(?:notifications|ai|settings(?:\/[a-z-]+)?|(?:\(tabs\)\/)?(?:discover|activity|chat|profile))$/.test(route);
+    };
+
+    const handlers = {
+      onNotification: (payload: Parameters<typeof mapRealtimeNotification>[0]) => {
+        if (!payload?.id || !Number.isFinite(payload.type)) return;
+        const notification = mapRealtimeNotification(payload, currentUserId);
+        const inserted = useNotificationStore.getState().receiveRealtimeNotification(notification);
+        if (!inserted) return;
+        const message = [payload.title, payload.body].filter(Boolean).join(' — ');
+        showToast(message || 'اعلان جدید', {
+          type: 'info',
+          icon: 'Bell',
+          duration: 4200,
+          onPress: () => {
+            if (isSafeDeepLink(payload.deepLink)) router.push(payload.deepLink as never);
+          },
+        });
+      },
+      onChatMessage: handleRealtimeChatMessage,
+      onReconnected: () => { void syncRealtimeState(); },
+    };
+
+    void startEkipRealtime(handlers);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void startEkipRealtime(handlers);
+        void syncRealtimeState();
+      }
+    });
+    return () => {
+      subscription.remove();
+      void stopEkipRealtime();
+    };
+  }, [currentUserId, handleRealtimeChatMessage, isAuthenticated, router, showToast, syncRealtimeState]);
 
   const [isLoading, setIsLoading] = useState(true);
   const finishLoading = useCallback(() => setIsLoading(false), []);

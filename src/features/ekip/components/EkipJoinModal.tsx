@@ -35,15 +35,13 @@ export function EkipJoinModalComponent({
             : (isRTL ? 'پیام معرفی یا درخواست عضویت خود را برای میزبان اکیپ ارسال کنید.' : 'Send a friendly intro message to the host.')}
         </Text>
 
-        {!group.auto_accept && (
-          <GlassInput
-            placeholder={isRTL ? 'سلام! معرفی کوتاه یا پیامی برای میزبان بنویسید...' : 'Say hi and write a short message to the host...'}
-            value={message}
-            onChangeText={onChangeMessage}
-            multiline
-            numberOfLines={3}
-          />
-        )}
+        <GlassInput
+          placeholder={isRTL ? 'سلام! معرفی کوتاه یا پیامی برای میزبان بنویسید...' : 'Say hi and write a short message to the host...'}
+          value={message}
+          onChangeText={onChangeMessage}
+          multiline
+          numberOfLines={3}
+        />
 
         <View style={{ marginTop: 8 }}>
           <GlassButton

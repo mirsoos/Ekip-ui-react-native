@@ -1,14 +1,14 @@
 import { timestampDate, timestampMs } from '@bufbuild/protobuf/wkt';
 import {
   authTokensResponseToSession,
-  createIdempotencyKey,
   getDeviceMetadata,
   grpcClients,
   sessionStorage,
   type AuthSession,
 } from '@/src/services/grpc';
 import { mediaService, MediaUsageContext } from '@/src/services/media/mediaService';
-import type { UserProfileGrpcResponse } from '@/src/services/grpc/generated/User_pb';
+import { locationService } from '@/src/services/location/locationService';
+import type { UserProfileGrpcResponse, TwoFactorChallengeGrpc } from '@/src/services/grpc/generated/User_pb';
 import type { Gender, Profile } from '@/src/types/database';
 
 export const LoginIdentifierType = {
@@ -47,6 +47,7 @@ export type LoginIdentifierTypeValue = (typeof LoginIdentifierType)[keyof typeof
 export interface AuthResult {
   session: AuthSession;
   profile: Profile;
+  incompletePreferences?: boolean;
 }
 
 export interface LocalMediaFile {
@@ -56,6 +57,9 @@ export interface LocalMediaFile {
 }
 
 export interface RegisterUserInput {
+  idempotencyKey: string;
+  emailVerificationToken?: string;
+  phoneVerificationToken?: string;
   username: string;
   password: string;
   firstName: string;
@@ -82,11 +86,29 @@ export interface OAuthPrefillData {
   prefillLastName: string;
 }
 
+export interface LoginChallenge {
+  challengeToken: string;
+  channel: OtpChannelValue;
+  retryAfterSeconds: number;
+}
+
+function readChallenge(dto: TwoFactorChallengeGrpc): LoginChallenge {
+  return {
+    challengeToken: dto.challengeToken,
+    channel: dto.channel === OtpChannel.SMS ? OtpChannel.SMS : OtpChannel.EMAIL,
+    retryAfterSeconds: dto.resendAvailableAtUtc
+      ? Math.max(0, Math.ceil((timestampMs(dto.resendAvailableAtUtc) - Date.now()) / 1000))
+      : 0,
+  };
+}
+
 export type GoogleOAuthLoginResult =
+  | LoginChallenge
   | ({ requiresRegistration: false } & AuthResult)
   | ({ requiresRegistration: true } & OAuthPrefillData);
 
 export interface CompleteOAuthRegistrationInput {
+  phoneVerificationToken?: string;
   registrationToken: string;
   username: string;
   firstName: string;
@@ -126,7 +148,7 @@ function calculateAgeFromBirthDate(birthDate: string): number | null {
   return age >= 0 && age <= 120 ? age : null;
 }
 
-const MBTI_LABELS = [
+export const MBTI_LABELS = [
   '',
   'INTJ',
   'INTP',
@@ -174,8 +196,12 @@ export function mapUserProfileToAppProfile(
     email: null,
     phone: null,
     gender: mapGenderCodeToApp(dto.userGender),
+    birth_date: dto.birthDate || undefined,
+    mood_description: dto.moodWidget?.moodDescription,
+    mood_color: dto.moodWidget?.moodColor,
     age: calculateAgeFromBirthDate(dto.birthDate),
-    city: options?.cityLabel ?? dto.cityId ?? null,
+    city: dto.cityName ?? options?.cityLabel ?? null,
+    city_id: dto.cityId ?? null,
     job: dto.jobTitle ?? null,
     bio: dto.bio ?? null,
     avatar_url: options?.avatarUrl ?? null,
@@ -186,7 +212,6 @@ export function mapUserProfileToAppProfile(
     is_premium: false,
     is_verified: dto.isFaceVerified,
     is_identity_verified: dto.isNationalIdVerified,
-    is_online: dto.showLastSeen,
     level: dto.currentLevel,
     xp: dto.totalXp,
     xp_to_next: dto.nextLevelXp,
@@ -200,12 +225,21 @@ export function mapUserProfileToAppProfile(
 }
 
 async function buildProfileFromSession(userId: string, cityLabel?: string | null): Promise<Profile> {
-  const dto = await grpcClients.user.getUserProfile({ userId });
+  const account = await grpcClients.user.getMyProfile({});
+  const dto = account.profile;
+  if (!dto || dto.userId !== userId) throw new Error('Session profile mismatch');
   const [avatarUrl, bannerUrl] = await Promise.all([
     mediaService.resolveMediaUrl(dto.avatarAssetId),
     mediaService.resolveMediaUrl(dto.bannerAssetId),
   ]);
-  return mapUserProfileToAppProfile(dto, { avatarUrl, bannerUrl, cityLabel });
+  const resolvedCityLabel = cityLabel ?? locationService.getCachedCityLabel(dto.cityId) ?? null;
+  return {
+    ...mapUserProfileToAppProfile(dto, { avatarUrl, bannerUrl, cityLabel: resolvedCityLabel }),
+    email: account.email ?? null,
+    phone: account.phoneNumber ?? null,
+    has_completed_tour: account.hasCompletedTour,
+    is_premium: !!account.activePlanCode && account.activePlanCode !== 'FREE_TIER',
+  };
 }
 
 async function uploadAndAttachProfileMedia(
@@ -239,7 +273,8 @@ async function uploadAndAttachProfileMedia(
 
   const avatarAssetId = avatarUpload?.asset.id;
   const bannerAssetId = bannerUpload?.asset.id;
-  if (!avatarAssetId && !bannerAssetId) return;
+  const incomplete = (avatarFile && !avatarAssetId) || (bannerFile && !bannerAssetId);
+  if (!avatarAssetId && !bannerAssetId) throw new Error('Profile upload failed');
 
   await grpcClients.user.updateProfileMedia({
     avatarAssetId,
@@ -247,6 +282,7 @@ async function uploadAndAttachProfileMedia(
     clearAvatar: false,
     clearBanner: false,
   });
+  if (incomplete) throw new Error('Partial profile upload');
 }
 
 async function applyOptionalRegistrationPreferences(
@@ -263,9 +299,9 @@ async function applyOptionalRegistrationPreferences(
     bannerFile?: LocalMediaFile | null;
   }
 ): Promise<AuthResult> {
-  const optionalUpdates: Promise<unknown>[] = [];
+  const optionalUpdates: (() => Promise<unknown>)[] = [];
   if (prefs.moodEmoji) {
-    optionalUpdates.push(
+    optionalUpdates.push(() =>
       grpcClients.user.setMoodWidget({
         moodEmoji: prefs.moodEmoji,
         clearMood: false,
@@ -273,30 +309,40 @@ async function applyOptionalRegistrationPreferences(
     );
   }
   if (prefs.interests && prefs.interests.length > 0) {
-    optionalUpdates.push(
+    optionalUpdates.push(() =>
       grpcClients.user.updateUserInterests({
         interests: prefs.interests,
       })
     );
   }
-  if (prefs.jobTitle?.trim()) {
-    optionalUpdates.push(
+  const jobTitle = prefs.jobTitle?.trim();
+  if (jobTitle) {
+    optionalUpdates.push(() =>
       grpcClients.user.updateProfileDetails({
-        firstName: prefs.firstName.trim(),
-        lastName: prefs.lastName.trim(),
-        jobTitle: prefs.jobTitle.trim(),
-        cityId: prefs.cityId || undefined,
+        patch: { jobTitle },
+        updateMask: { paths: ['job_title'] },
       })
     );
   }
   if (prefs.avatarFile || prefs.bannerFile) {
-    optionalUpdates.push(uploadAndAttachProfileMedia(prefs.avatarFile, prefs.bannerFile));
+    optionalUpdates.push(() => uploadAndAttachProfileMedia(prefs.avatarFile, prefs.bannerFile));
   }
 
   if (optionalUpdates.length > 0) {
-    await Promise.allSettled(optionalUpdates);
-    const refreshedProfile = await buildProfileFromSession(authResult.session.userId, prefs.cityLabel);
-    return { session: authResult.session, profile: refreshedProfile };
+    let incompletePreferences = false;
+    for (const update of optionalUpdates) {
+      try {
+        await update();
+      } catch {
+        incompletePreferences = true;
+      }
+    }
+    const profile = await buildProfileFromSession(authResult.session.userId, prefs.cityLabel).catch(() => null);
+    return {
+      session: authResult.session,
+      profile: profile ?? authResult.profile,
+      incompletePreferences: !profile || incompletePreferences,
+    };
   }
 
   return {
@@ -307,12 +353,14 @@ async function applyOptionalRegistrationPreferences(
   };
 }
 
+export class RegistrationLoginRequired extends Error {}
+
 export const authService = {
   async loginWithPassword(params: {
     identifierType: LoginIdentifierTypeValue;
     identifier: string;
     password: string;
-  }): Promise<AuthResult> {
+  }): Promise<AuthResult | LoginChallenge> {
     const [deviceId, device] = await Promise.all([
       sessionStorage.getOrCreateDeviceId(),
       Promise.resolve(getDeviceMetadata()),
@@ -328,10 +376,27 @@ export const authService = {
       appVersion: device.appVersion,
     });
 
+    if (tokensRes.twoFactorChallenge) return readChallenge(tokensRes.twoFactorChallenge);
     const session = authTokensResponseToSession(tokensRes);
     await sessionStorage.saveSession(session);
     const profile = await buildProfileFromSession(session.userId);
     return { session, profile };
+  },
+
+  async completeTwoFactorLogin(challengeToken: string, code: string): Promise<AuthResult> {
+    const deviceId = await sessionStorage.getOrCreateDeviceId();
+    const tokens = await grpcClients.user.completeTwoFactorLogin({ challengeToken, deviceId, code });
+    const session = authTokensResponseToSession(tokens);
+    await sessionStorage.saveSession(session);
+    return { session, profile: await buildProfileFromSession(session.userId) };
+  },
+
+  async isUsernameAvailable(username: string) {
+    return (await grpcClients.user.checkUsernameAvailability({ username: username.trim() })).available;
+  },
+
+  async getSecuritySettings() {
+    return grpcClients.user.getSecuritySettings({});
   },
 
   async loginWithOtp(params: {
@@ -395,7 +460,9 @@ export const authService = {
 
   async registerUser(input: RegisterUserInput): Promise<AuthResult> {
     await grpcClients.user.registerUser({
-      idempotencyKey: createIdempotencyKey(),
+      idempotencyKey: input.idempotencyKey,
+      emailVerificationToken: input.emailVerificationToken,
+      phoneVerificationToken: input.phoneVerificationToken,
       username: input.username.trim(),
       password: input.password,
       firstName: input.firstName.trim(),
@@ -412,9 +479,10 @@ export const authService = {
       identifierType: LoginIdentifierType.USERNAME,
       identifier: input.username.trim(),
       password: input.password,
-    });
+    }).catch(() => { throw new RegistrationLoginRequired(); });
 
-    // Apply optional profile preferences collected in the registration wizard.
+    if ('challengeToken' in authResult) throw new RegistrationLoginRequired();
+
     return applyOptionalRegistrationPreferences(authResult, {
       firstName: input.firstName,
       lastName: input.lastName,
@@ -459,6 +527,7 @@ export const authService = {
       appVersion: device.appVersion,
     });
 
+    if (res.twoFactorChallenge) return readChallenge(res.twoFactorChallenge);
     if (!res.requiresRegistration && res.tokens) {
       const session = authTokensResponseToSession(res.tokens);
       await sessionStorage.saveSession(session);
@@ -485,6 +554,7 @@ export const authService = {
     ]);
 
     const tokensRes = await grpcClients.user.completeOAuthRegistration({
+      phoneVerificationToken: input.phoneVerificationToken,
       registrationToken: input.registrationToken,
       username: input.username.trim(),
       firstName: input.firstName.trim(),
@@ -502,7 +572,8 @@ export const authService = {
 
     const session = authTokensResponseToSession(tokensRes);
     await sessionStorage.saveSession(session);
-    const profile = await buildProfileFromSession(session.userId, input.cityLabel);
+    const profile = await buildProfileFromSession(session.userId, input.cityLabel)
+      .catch(() => { throw new RegistrationLoginRequired(); });
 
     return applyOptionalRegistrationPreferences(
       { session, profile },
@@ -522,6 +593,83 @@ export const authService = {
 
   async fetchProfile(userId: string, cityLabel?: string | null): Promise<Profile> {
     return buildProfileFromSession(userId, cityLabel);
+  },
+
+  async getActiveSessions(params?: { cursor?: string; pageSize?: number }): Promise<{
+    items: {
+      sessionId: string;
+      deviceId: string;
+      deviceType: number;
+      deviceName?: string;
+      appVersion?: string;
+      ipAddress?: string;
+      lastActiveAtIso: string;
+      expiresAtIso: string;
+      createdAtIso: string;
+    }[];
+    nextCursor?: string;
+    hasMore: boolean;
+  }> {
+    const res = await grpcClients.user.getUserActiveSessions({
+      cursor: params?.cursor || undefined,
+      pageSize: params?.pageSize ?? 20,
+    });
+    return {
+      items: res.items.map((item) => ({
+        sessionId: item.sessionId,
+        deviceId: item.deviceId,
+        deviceType: item.deviceType,
+        deviceName: item.deviceName,
+        appVersion: item.appVersion,
+        ipAddress: item.ipAddress,
+        lastActiveAtIso: item.lastActiveAtUtc ? timestampDate(item.lastActiveAtUtc).toISOString() : '',
+        expiresAtIso: item.expiresAtUtc ? timestampDate(item.expiresAtUtc).toISOString() : '',
+        createdAtIso: item.createdAtUtc ? timestampDate(item.createdAtUtc).toISOString() : '',
+      })),
+      nextCursor: res.nextCursor,
+      hasMore: res.hasMore,
+    };
+  },
+
+  async revokeSession(sessionId: string): Promise<boolean> {
+    const res = await grpcClients.user.revokeSession({ sessionId });
+    return res.success;
+  },
+
+  async changePassword(params: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<{ success: boolean; revokedOtherSessionsCount: number }> {
+    const res = await grpcClients.user.changePassword({
+      currentPassword: params.currentPassword,
+      newPassword: params.newPassword,
+    });
+    return { success: res.success, revokedOtherSessionsCount: res.revokedOtherSessionsCount };
+  },
+
+  async requestTwoFactorOtp(channel: OtpChannelValue): Promise<{ retryAfterSeconds: number }> {
+    const res = await grpcClients.user.requestTwoFactorOtp({ channel });
+    return { retryAfterSeconds: res.retryAfterSeconds };
+  },
+
+  async setTwoFactorWithOtp(code: string, enable: boolean): Promise<boolean> {
+    const res = await grpcClients.user.setTwoFactorWithOtp({ code: code.trim(), enable });
+    return res.success;
+  },
+
+  async getLinkedOAuthProviders(): Promise<{
+    hasPassword: boolean;
+    providers: { provider: string; email?: string; linkedAtIso: string }[];
+  }> {
+    const res = await grpcClients.user.getLinkedOAuthProviders({});
+    return {
+      hasPassword: res.hasPassword,
+      providers: res.providers.map((p) => ({
+        provider: p.provider,
+        email: p.email,
+        linkedAtIso: p.linkedAtUtc ? timestampDate(p.linkedAtUtc).toISOString() : '',
+      })),
+    };
   },
 
   async logout(): Promise<void> {

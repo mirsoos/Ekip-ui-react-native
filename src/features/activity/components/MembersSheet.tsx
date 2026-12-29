@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { GlassCard, GlassAvatar, GlassEmpty, GlassBadgeIcon } from '@/src/components/glass';
 import { GlassSheet } from '@/src/components/common';
 import { getIcon } from '@/src/lib/icons';
@@ -11,6 +11,7 @@ export interface MembersSheetProps {
   open: boolean;
   onClose: () => void;
   members: GroupMember[];
+  isLoading?: boolean;
   onOpenProfile?: (userId: string) => void;
 }
 
@@ -18,6 +19,7 @@ export function MembersSheetComponent({
   open,
   onClose,
   members,
+  isLoading = false,
   onOpenProfile,
 }: MembersSheetProps) {
   const { colors } = useTheme();
@@ -34,7 +36,11 @@ export function MembersSheetComponent({
   return (
     <GlassSheet open={open} onClose={onClose} title={isRTL ? 'اعضای اکیپ' : 'Ekip Members'}>
       <View style={{ gap: 10 }}>
-        {members.length === 0 ? (
+        {isLoading ? (
+          <View style={{ paddingVertical: 32, alignItems: 'center' }}>
+            <ActivityIndicator size="small" color={colors.brandPink} />
+          </View>
+        ) : members.length === 0 ? (
           <GlassEmpty
             icon="Users"
             title={isRTL ? 'هیچ عضوی یافت نشد' : 'No members found'}

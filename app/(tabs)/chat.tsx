@@ -8,10 +8,9 @@ import { useNotificationStore } from '@/src/store/notificationStore';
 export default function ChatRoute() {
   const router = useRouter();
   const { conversations } = useAppData();
-  const notifications = useNotificationStore((s) => s.notifications);
+  const unreadNotifications = useNotificationStore((s) => s.unreadCount);
   const openNotifications = useNotificationStore((s) => s.openSheet);
   const unreadTotal = conversations.reduce((s, c) => s + c.unread_count, 0);
-  const unreadNotifications = notifications.filter((n) => !n.is_read).length;
   const [search, setSearch] = useState('');
 
   return (

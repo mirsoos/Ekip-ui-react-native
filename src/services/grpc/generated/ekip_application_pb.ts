@@ -4,13 +4,15 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file ekip_application.proto.
  */
 export const file_ekip_application: GenFile = /*@__PURE__*/
-  fileDesc("ChZla2lwX2FwcGxpY2F0aW9uLnByb3RvEhNla2lwLmFwcGxpY2F0aW9uLnYxIoUBChZBcHBseVRvRWtpcEdycGNSZXF1ZXN0EhcKD2lkZW1wb3RlbmN5X2tleRgBIAEoCRIPCgdla2lwX2lkGAIgASgJEhEKCWpvaW5fdHlwZRgDIAEoBRISCgppbnRyb19ub3RlGAQgASgJEhoKEmNvbXBhbmlvbl91c2VyX2lkcxgFIAMoCSIxChdBcHBseVRvRWtpcEdycGNSZXNwb25zZRIWCg5hcHBsaWNhdGlvbl9pZBgBIAEoCSJUCiFBcHByb3ZlRWtpcEFwcGxpY2F0aW9uR3JwY1JlcXVlc3QSFwoPaWRlbXBvdGVuY3lfa2V5GAEgASgJEhYKDmFwcGxpY2F0aW9uX2lkGAIgASgJIjUKIkFwcHJvdmVFa2lwQXBwbGljYXRpb25HcnBjUmVzcG9uc2USDwoHc3VjY2VzcxgBIAEoCCJzCiBSZWplY3RFa2lwQXBwbGljYXRpb25HcnBjUmVxdWVzdBIXCg9pZGVtcG90ZW5jeV9rZXkYASABKAkSFgoOYXBwbGljYXRpb25faWQYAiABKAkSEwoGcmVhc29uGAMgASgJSACIAQFCCQoHX3JlYXNvbiI0CiFSZWplY3RFa2lwQXBwbGljYXRpb25HcnBjUmVzcG9uc2USDwoHc3VjY2VzcxgBIAEoCDKUAwoTRWtpcEFwcGxpY2F0aW9uR3JwYxJoCgtBcHBseVRvRWtpcBIrLmVraXAuYXBwbGljYXRpb24udjEuQXBwbHlUb0VraXBHcnBjUmVxdWVzdBosLmVraXAuYXBwbGljYXRpb24udjEuQXBwbHlUb0VraXBHcnBjUmVzcG9uc2USiQEKFkFwcHJvdmVFa2lwQXBwbGljYXRpb24SNi5la2lwLmFwcGxpY2F0aW9uLnYxLkFwcHJvdmVFa2lwQXBwbGljYXRpb25HcnBjUmVxdWVzdBo3LmVraXAuYXBwbGljYXRpb24udjEuQXBwcm92ZUVraXBBcHBsaWNhdGlvbkdycGNSZXNwb25zZRKGAQoVUmVqZWN0RWtpcEFwcGxpY2F0aW9uEjUuZWtpcC5hcHBsaWNhdGlvbi52MS5SZWplY3RFa2lwQXBwbGljYXRpb25HcnBjUmVxdWVzdBo2LmVraXAuYXBwbGljYXRpb24udjEuUmVqZWN0RWtpcEFwcGxpY2F0aW9uR3JwY1Jlc3BvbnNlQiCqAh1Fa2lwLkFwaS5HcnBjLkVraXBBcHBsaWNhdGlvbmIGcHJvdG8z");
+  fileDesc("ChZla2lwX2FwcGxpY2F0aW9uLnByb3RvEhNla2lwLmFwcGxpY2F0aW9uLnYxIoUBChZBcHBseVRvRWtpcEdycGNSZXF1ZXN0EhcKD2lkZW1wb3RlbmN5X2tleRgBIAEoCRIPCgdla2lwX2lkGAIgASgJEhEKCWpvaW5fdHlwZRgDIAEoBRISCgppbnRyb19ub3RlGAQgASgJEhoKEmNvbXBhbmlvbl91c2VyX2lkcxgFIAMoCSIxChdBcHBseVRvRWtpcEdycGNSZXNwb25zZRIWCg5hcHBsaWNhdGlvbl9pZBgBIAEoCSJUCiFBcHByb3ZlRWtpcEFwcGxpY2F0aW9uR3JwY1JlcXVlc3QSFwoPaWRlbXBvdGVuY3lfa2V5GAEgASgJEhYKDmFwcGxpY2F0aW9uX2lkGAIgASgJIjUKIkFwcHJvdmVFa2lwQXBwbGljYXRpb25HcnBjUmVzcG9uc2USDwoHc3VjY2VzcxgBIAEoCCJzCiBSZWplY3RFa2lwQXBwbGljYXRpb25HcnBjUmVxdWVzdBIXCg9pZGVtcG90ZW5jeV9rZXkYASABKAkSFgoOYXBwbGljYXRpb25faWQYAiABKAkSEwoGcmVhc29uGAMgASgJSACIAQFCCQoHX3JlYXNvbiI0CiFSZWplY3RFa2lwQXBwbGljYXRpb25HcnBjUmVzcG9uc2USDwoHc3VjY2VzcxgBIAEoCCI6CiBDYW5jZWxFa2lwQXBwbGljYXRpb25HcnBjUmVxdWVzdBIWCg5hcHBsaWNhdGlvbl9pZBgBIAEoCSI0CiFDYW5jZWxFa2lwQXBwbGljYXRpb25HcnBjUmVzcG9uc2USDwoHc3VjY2VzcxgBIAEoCCKlAQoeR2V0RWtpcEFwcGxpY2F0aW9uc0dycGNSZXF1ZXN0Eg8KB2VraXBfaWQYASABKAkSGgoNc3RhdHVzX2ZpbHRlchgCIAEoBUgAiAEBEhMKBmN1cnNvchgDIAEoCUgBiAEBEhYKCXBhZ2Vfc2l6ZRgEIAEoBUgCiAEBQhAKDl9zdGF0dXNfZmlsdGVyQgkKB19jdXJzb3JCDAoKX3BhZ2Vfc2l6ZSK8BAoaRWtpcEFwcGxpY2F0aW9uSXRlbUdycGNEdG8SFgoOYXBwbGljYXRpb25faWQYASABKAkSDwoHZWtpcF9pZBgCIAEoCRIUCgxhcHBsaWNhbnRfaWQYAyABKAkSGgoSYXBwbGljYW50X3VzZXJuYW1lGAQgASgJEhwKFGFwcGxpY2FudF9maXJzdF9uYW1lGAUgASgJEhsKE2FwcGxpY2FudF9sYXN0X25hbWUYBiABKAkSJgoZYXBwbGljYW50X2F2YXRhcl9hc3NldF9pZBgHIAEoCUgAiAEBEiIKGmFwcGxpY2FudF9pc19mYWNlX3ZlcmlmaWVkGAggASgIEhcKD2FwcGxpY2FudF9sZXZlbBgJIAEoBRIeChZhcHBsaWNhbnRfcHVibGljX3Njb3JlGAogASgBEhEKCWpvaW5fdHlwZRgLIAEoBRISCgpwYXJ0eV9zaXplGAwgASgFEhIKCmludHJvX25vdGUYDSABKAkSDgoGc3RhdHVzGA4gASgFEhoKEmNvbXBhbmlvbl91c2VyX2lkcxgPIAMoCRIyCg5jcmVhdGVkX2F0X3V0YxgQIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNwoOdXBkYXRlZF9hdF91dGMYESABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSAGIAQFCHAoaX2FwcGxpY2FudF9hdmF0YXJfYXNzZXRfaWRCEQoPX3VwZGF0ZWRfYXRfdXRjIp0BCh9HZXRFa2lwQXBwbGljYXRpb25zR3JwY1Jlc3BvbnNlEj4KBWl0ZW1zGAEgAygLMi8uZWtpcC5hcHBsaWNhdGlvbi52MS5Fa2lwQXBwbGljYXRpb25JdGVtR3JwY0R0bxIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciKWAQogR2V0TXlFa2lwQXBwbGljYXRpb25zR3JwY1JlcXVlc3QSGgoNc3RhdHVzX2ZpbHRlchgBIAEoBUgAiAEBEhMKBmN1cnNvchgCIAEoCUgBiAEBEhYKCXBhZ2Vfc2l6ZRgDIAEoBUgCiAEBQhAKDl9zdGF0dXNfZmlsdGVyQgkKB19jdXJzb3JCDAoKX3BhZ2Vfc2l6ZSKBBAocTXlFa2lwQXBwbGljYXRpb25JdGVtR3JwY0R0bxIWCg5hcHBsaWNhdGlvbl9pZBgBIAEoCRIPCgdla2lwX2lkGAIgASgJEhIKCmVraXBfdGl0bGUYAyABKAkSJgoZZWtpcF9jb3Zlcl9tZWRpYV9hc3NldF9pZBgEIAEoCUgAiAEBEhoKEmVraXBfbG9jYXRpb25fbmFtZRgFIAEoCRI8Chhla2lwX2V2ZW50X2RhdGVfdGltZV91dGMYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEh0KFWVraXBfbGlmZWN5Y2xlX3N0YXR1cxgHIAEoBRIRCglqb2luX3R5cGUYCCABKAUSEgoKcGFydHlfc2l6ZRgJIAEoBRISCgppbnRyb19ub3RlGAogASgJEg4KBnN0YXR1cxgLIAEoBRIaChJjb21wYW5pb25fdXNlcl9pZHMYDCADKAkSMgoOY3JlYXRlZF9hdF91dGMYDSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKDnVwZGF0ZWRfYXRfdXRjGA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgBiAEBQhwKGl9la2lwX2NvdmVyX21lZGlhX2Fzc2V0X2lkQhEKD191cGRhdGVkX2F0X3V0YyKhAQohR2V0TXlFa2lwQXBwbGljYXRpb25zR3JwY1Jlc3BvbnNlEkAKBWl0ZW1zGAEgAygLMjEuZWtpcC5hcHBsaWNhdGlvbi52MS5NeUVraXBBcHBsaWNhdGlvbkl0ZW1HcnBjRHRvEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESEAoIaGFzX21vcmUYAyABKAhCDgoMX25leHRfY3Vyc29yMqkGChNFa2lwQXBwbGljYXRpb25HcnBjEmgKC0FwcGx5VG9Fa2lwEisuZWtpcC5hcHBsaWNhdGlvbi52MS5BcHBseVRvRWtpcEdycGNSZXF1ZXN0GiwuZWtpcC5hcHBsaWNhdGlvbi52MS5BcHBseVRvRWtpcEdycGNSZXNwb25zZRKJAQoWQXBwcm92ZUVraXBBcHBsaWNhdGlvbhI2LmVraXAuYXBwbGljYXRpb24udjEuQXBwcm92ZUVraXBBcHBsaWNhdGlvbkdycGNSZXF1ZXN0GjcuZWtpcC5hcHBsaWNhdGlvbi52MS5BcHByb3ZlRWtpcEFwcGxpY2F0aW9uR3JwY1Jlc3BvbnNlEoYBChVSZWplY3RFa2lwQXBwbGljYXRpb24SNS5la2lwLmFwcGxpY2F0aW9uLnYxLlJlamVjdEVraXBBcHBsaWNhdGlvbkdycGNSZXF1ZXN0GjYuZWtpcC5hcHBsaWNhdGlvbi52MS5SZWplY3RFa2lwQXBwbGljYXRpb25HcnBjUmVzcG9uc2UShgEKFUNhbmNlbEVraXBBcHBsaWNhdGlvbhI1LmVraXAuYXBwbGljYXRpb24udjEuQ2FuY2VsRWtpcEFwcGxpY2F0aW9uR3JwY1JlcXVlc3QaNi5la2lwLmFwcGxpY2F0aW9uLnYxLkNhbmNlbEVraXBBcHBsaWNhdGlvbkdycGNSZXNwb25zZRKAAQoTR2V0RWtpcEFwcGxpY2F0aW9ucxIzLmVraXAuYXBwbGljYXRpb24udjEuR2V0RWtpcEFwcGxpY2F0aW9uc0dycGNSZXF1ZXN0GjQuZWtpcC5hcHBsaWNhdGlvbi52MS5HZXRFa2lwQXBwbGljYXRpb25zR3JwY1Jlc3BvbnNlEoYBChVHZXRNeUVraXBBcHBsaWNhdGlvbnMSNS5la2lwLmFwcGxpY2F0aW9uLnYxLkdldE15RWtpcEFwcGxpY2F0aW9uc0dycGNSZXF1ZXN0GjYuZWtpcC5hcHBsaWNhdGlvbi52MS5HZXRNeUVraXBBcHBsaWNhdGlvbnNHcnBjUmVzcG9uc2VCIKoCHUVraXAuQXBpLkdycGMuRWtpcEFwcGxpY2F0aW9uYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message ekip.application.v1.ApplyToEkipGrpcRequest
@@ -150,6 +152,332 @@ export const RejectEkipApplicationGrpcResponseSchema: GenMessage<RejectEkipAppli
   messageDesc(file_ekip_application, 5);
 
 /**
+ * @generated from message ekip.application.v1.CancelEkipApplicationGrpcRequest
+ */
+export type CancelEkipApplicationGrpcRequest = Message<"ekip.application.v1.CancelEkipApplicationGrpcRequest"> & {
+  /**
+   * @generated from field: string application_id = 1;
+   */
+  applicationId: string;
+};
+
+/**
+ * Describes the message ekip.application.v1.CancelEkipApplicationGrpcRequest.
+ * Use `create(CancelEkipApplicationGrpcRequestSchema)` to create a new message.
+ */
+export const CancelEkipApplicationGrpcRequestSchema: GenMessage<CancelEkipApplicationGrpcRequest> = /*@__PURE__*/
+  messageDesc(file_ekip_application, 6);
+
+/**
+ * @generated from message ekip.application.v1.CancelEkipApplicationGrpcResponse
+ */
+export type CancelEkipApplicationGrpcResponse = Message<"ekip.application.v1.CancelEkipApplicationGrpcResponse"> & {
+  /**
+   * @generated from field: bool success = 1;
+   */
+  success: boolean;
+};
+
+/**
+ * Describes the message ekip.application.v1.CancelEkipApplicationGrpcResponse.
+ * Use `create(CancelEkipApplicationGrpcResponseSchema)` to create a new message.
+ */
+export const CancelEkipApplicationGrpcResponseSchema: GenMessage<CancelEkipApplicationGrpcResponse> = /*@__PURE__*/
+  messageDesc(file_ekip_application, 7);
+
+/**
+ * @generated from message ekip.application.v1.GetEkipApplicationsGrpcRequest
+ */
+export type GetEkipApplicationsGrpcRequest = Message<"ekip.application.v1.GetEkipApplicationsGrpcRequest"> & {
+  /**
+   * @generated from field: string ekip_id = 1;
+   */
+  ekipId: string;
+
+  /**
+   * @generated from field: optional int32 status_filter = 2;
+   */
+  statusFilter?: number | undefined;
+
+  /**
+   * @generated from field: optional string cursor = 3;
+   */
+  cursor?: string | undefined;
+
+  /**
+   * @generated from field: optional int32 page_size = 4;
+   */
+  pageSize?: number | undefined;
+};
+
+/**
+ * Describes the message ekip.application.v1.GetEkipApplicationsGrpcRequest.
+ * Use `create(GetEkipApplicationsGrpcRequestSchema)` to create a new message.
+ */
+export const GetEkipApplicationsGrpcRequestSchema: GenMessage<GetEkipApplicationsGrpcRequest> = /*@__PURE__*/
+  messageDesc(file_ekip_application, 8);
+
+/**
+ * @generated from message ekip.application.v1.EkipApplicationItemGrpcDto
+ */
+export type EkipApplicationItemGrpcDto = Message<"ekip.application.v1.EkipApplicationItemGrpcDto"> & {
+  /**
+   * @generated from field: string application_id = 1;
+   */
+  applicationId: string;
+
+  /**
+   * @generated from field: string ekip_id = 2;
+   */
+  ekipId: string;
+
+  /**
+   * @generated from field: string applicant_id = 3;
+   */
+  applicantId: string;
+
+  /**
+   * @generated from field: string applicant_username = 4;
+   */
+  applicantUsername: string;
+
+  /**
+   * @generated from field: string applicant_first_name = 5;
+   */
+  applicantFirstName: string;
+
+  /**
+   * @generated from field: string applicant_last_name = 6;
+   */
+  applicantLastName: string;
+
+  /**
+   * @generated from field: optional string applicant_avatar_asset_id = 7;
+   */
+  applicantAvatarAssetId?: string | undefined;
+
+  /**
+   * @generated from field: bool applicant_is_face_verified = 8;
+   */
+  applicantIsFaceVerified: boolean;
+
+  /**
+   * @generated from field: int32 applicant_level = 9;
+   */
+  applicantLevel: number;
+
+  /**
+   * @generated from field: double applicant_public_score = 10;
+   */
+  applicantPublicScore: number;
+
+  /**
+   * @generated from field: int32 join_type = 11;
+   */
+  joinType: number;
+
+  /**
+   * @generated from field: int32 party_size = 12;
+   */
+  partySize: number;
+
+  /**
+   * @generated from field: string intro_note = 13;
+   */
+  introNote: string;
+
+  /**
+   * @generated from field: int32 status = 14;
+   */
+  status: number;
+
+  /**
+   * @generated from field: repeated string companion_user_ids = 15;
+   */
+  companionUserIds: string[];
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at_utc = 16;
+   */
+  createdAtUtc?: Timestamp | undefined;
+
+  /**
+   * @generated from field: optional google.protobuf.Timestamp updated_at_utc = 17;
+   */
+  updatedAtUtc?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message ekip.application.v1.EkipApplicationItemGrpcDto.
+ * Use `create(EkipApplicationItemGrpcDtoSchema)` to create a new message.
+ */
+export const EkipApplicationItemGrpcDtoSchema: GenMessage<EkipApplicationItemGrpcDto> = /*@__PURE__*/
+  messageDesc(file_ekip_application, 9);
+
+/**
+ * @generated from message ekip.application.v1.GetEkipApplicationsGrpcResponse
+ */
+export type GetEkipApplicationsGrpcResponse = Message<"ekip.application.v1.GetEkipApplicationsGrpcResponse"> & {
+  /**
+   * @generated from field: repeated ekip.application.v1.EkipApplicationItemGrpcDto items = 1;
+   */
+  items: EkipApplicationItemGrpcDto[];
+
+  /**
+   * @generated from field: optional string next_cursor = 2;
+   */
+  nextCursor?: string | undefined;
+
+  /**
+   * @generated from field: bool has_more = 3;
+   */
+  hasMore: boolean;
+};
+
+/**
+ * Describes the message ekip.application.v1.GetEkipApplicationsGrpcResponse.
+ * Use `create(GetEkipApplicationsGrpcResponseSchema)` to create a new message.
+ */
+export const GetEkipApplicationsGrpcResponseSchema: GenMessage<GetEkipApplicationsGrpcResponse> = /*@__PURE__*/
+  messageDesc(file_ekip_application, 10);
+
+/**
+ * @generated from message ekip.application.v1.GetMyEkipApplicationsGrpcRequest
+ */
+export type GetMyEkipApplicationsGrpcRequest = Message<"ekip.application.v1.GetMyEkipApplicationsGrpcRequest"> & {
+  /**
+   * @generated from field: optional int32 status_filter = 1;
+   */
+  statusFilter?: number | undefined;
+
+  /**
+   * @generated from field: optional string cursor = 2;
+   */
+  cursor?: string | undefined;
+
+  /**
+   * @generated from field: optional int32 page_size = 3;
+   */
+  pageSize?: number | undefined;
+};
+
+/**
+ * Describes the message ekip.application.v1.GetMyEkipApplicationsGrpcRequest.
+ * Use `create(GetMyEkipApplicationsGrpcRequestSchema)` to create a new message.
+ */
+export const GetMyEkipApplicationsGrpcRequestSchema: GenMessage<GetMyEkipApplicationsGrpcRequest> = /*@__PURE__*/
+  messageDesc(file_ekip_application, 11);
+
+/**
+ * @generated from message ekip.application.v1.MyEkipApplicationItemGrpcDto
+ */
+export type MyEkipApplicationItemGrpcDto = Message<"ekip.application.v1.MyEkipApplicationItemGrpcDto"> & {
+  /**
+   * @generated from field: string application_id = 1;
+   */
+  applicationId: string;
+
+  /**
+   * @generated from field: string ekip_id = 2;
+   */
+  ekipId: string;
+
+  /**
+   * @generated from field: string ekip_title = 3;
+   */
+  ekipTitle: string;
+
+  /**
+   * @generated from field: optional string ekip_cover_media_asset_id = 4;
+   */
+  ekipCoverMediaAssetId?: string | undefined;
+
+  /**
+   * @generated from field: string ekip_location_name = 5;
+   */
+  ekipLocationName: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp ekip_event_date_time_utc = 6;
+   */
+  ekipEventDateTimeUtc?: Timestamp | undefined;
+
+  /**
+   * @generated from field: int32 ekip_lifecycle_status = 7;
+   */
+  ekipLifecycleStatus: number;
+
+  /**
+   * @generated from field: int32 join_type = 8;
+   */
+  joinType: number;
+
+  /**
+   * @generated from field: int32 party_size = 9;
+   */
+  partySize: number;
+
+  /**
+   * @generated from field: string intro_note = 10;
+   */
+  introNote: string;
+
+  /**
+   * @generated from field: int32 status = 11;
+   */
+  status: number;
+
+  /**
+   * @generated from field: repeated string companion_user_ids = 12;
+   */
+  companionUserIds: string[];
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at_utc = 13;
+   */
+  createdAtUtc?: Timestamp | undefined;
+
+  /**
+   * @generated from field: optional google.protobuf.Timestamp updated_at_utc = 14;
+   */
+  updatedAtUtc?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message ekip.application.v1.MyEkipApplicationItemGrpcDto.
+ * Use `create(MyEkipApplicationItemGrpcDtoSchema)` to create a new message.
+ */
+export const MyEkipApplicationItemGrpcDtoSchema: GenMessage<MyEkipApplicationItemGrpcDto> = /*@__PURE__*/
+  messageDesc(file_ekip_application, 12);
+
+/**
+ * @generated from message ekip.application.v1.GetMyEkipApplicationsGrpcResponse
+ */
+export type GetMyEkipApplicationsGrpcResponse = Message<"ekip.application.v1.GetMyEkipApplicationsGrpcResponse"> & {
+  /**
+   * @generated from field: repeated ekip.application.v1.MyEkipApplicationItemGrpcDto items = 1;
+   */
+  items: MyEkipApplicationItemGrpcDto[];
+
+  /**
+   * @generated from field: optional string next_cursor = 2;
+   */
+  nextCursor?: string | undefined;
+
+  /**
+   * @generated from field: bool has_more = 3;
+   */
+  hasMore: boolean;
+};
+
+/**
+ * Describes the message ekip.application.v1.GetMyEkipApplicationsGrpcResponse.
+ * Use `create(GetMyEkipApplicationsGrpcResponseSchema)` to create a new message.
+ */
+export const GetMyEkipApplicationsGrpcResponseSchema: GenMessage<GetMyEkipApplicationsGrpcResponse> = /*@__PURE__*/
+  messageDesc(file_ekip_application, 13);
+
+/**
  * @generated from service ekip.application.v1.EkipApplicationGrpc
  */
 export const EkipApplicationGrpc: GenService<{
@@ -176,6 +504,30 @@ export const EkipApplicationGrpc: GenService<{
     methodKind: "unary";
     input: typeof RejectEkipApplicationGrpcRequestSchema;
     output: typeof RejectEkipApplicationGrpcResponseSchema;
+  },
+  /**
+   * @generated from rpc ekip.application.v1.EkipApplicationGrpc.CancelEkipApplication
+   */
+  cancelEkipApplication: {
+    methodKind: "unary";
+    input: typeof CancelEkipApplicationGrpcRequestSchema;
+    output: typeof CancelEkipApplicationGrpcResponseSchema;
+  },
+  /**
+   * @generated from rpc ekip.application.v1.EkipApplicationGrpc.GetEkipApplications
+   */
+  getEkipApplications: {
+    methodKind: "unary";
+    input: typeof GetEkipApplicationsGrpcRequestSchema;
+    output: typeof GetEkipApplicationsGrpcResponseSchema;
+  },
+  /**
+   * @generated from rpc ekip.application.v1.EkipApplicationGrpc.GetMyEkipApplications
+   */
+  getMyEkipApplications: {
+    methodKind: "unary";
+    input: typeof GetMyEkipApplicationsGrpcRequestSchema;
+    output: typeof GetMyEkipApplicationsGrpcResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ekip_application, 0);

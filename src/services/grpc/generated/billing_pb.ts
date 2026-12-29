@@ -4,15 +4,15 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { FieldMask, Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_field_mask, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file billing.proto.
  */
 export const file_billing: GenFile = /*@__PURE__*/
-  fileDesc("Cg1iaWxsaW5nLnByb3RvEg9la2lwLmJpbGxpbmcudjEiXQoXQ3JlYXRlV2FsbGV0R3JwY1JlcXVlc3QSEAoIY3VycmVuY3kYASABKAkSEgoFbGFiZWwYAiABKAlIAIgBARISCgppc19kZWZhdWx0GAMgASgIQggKBl9sYWJlbCItChhDcmVhdGVXYWxsZXRHcnBjUmVzcG9uc2USEQoJd2FsbGV0X2lkGAEgASgJImYKH1VwZGF0ZVdhbGxldFNldHRpbmdzR3JwY1JlcXVlc3QSEQoJd2FsbGV0X2lkGAEgASgJEhIKBWxhYmVsGAIgASgJSACIAQESEgoKaXNfZGVmYXVsdBgDIAEoCEIICgZfbGFiZWwiKAoTV2FsbGV0SWRHcnBjUmVxdWVzdBIRCgl3YWxsZXRfaWQYASABKAkiLwocQmlsbGluZ09wZXJhdGlvbkdycGNSZXNwb25zZRIPCgdzdWNjZXNzGAEgASgIIjMKF0dldE15V2FsbGV0c0dycGNSZXF1ZXN0EhgKEGluY2x1ZGVfaW5hY3RpdmUYASABKAgi0gIKEVVzZXJXYWxsZXRHcnBjRHRvEhEKCXdhbGxldF9pZBgBIAEoCRIPCgd1c2VyX2lkGAIgASgJEhAKCGN1cnJlbmN5GAMgASgJEhIKBWxhYmVsGAQgASgJSACIAQESEgoKaXNfZGVmYXVsdBgFIAEoCBIRCglpc19hY3RpdmUYBiABKAgSDwoHYmFsYW5jZRgHIAEoARIWCg5sb2NrZWRfYmFsYW5jZRgIIAEoARIZChFhdmFpbGFibGVfYmFsYW5jZRgJIAEoARIyCg5jcmVhdGVkX2F0X3V0YxgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNwoOdXBkYXRlZF9hdF91dGMYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSAGIAQFCCAoGX2xhYmVsQhEKD191cGRhdGVkX2F0X3V0YyJNChhHZXRNeVdhbGxldHNHcnBjUmVzcG9uc2USMQoFaXRlbXMYASADKAsyIi5la2lwLmJpbGxpbmcudjEuVXNlcldhbGxldEdycGNEdG8iYgoaR2V0V2FsbGV0TGVkZ2VyR3JwY1JlcXVlc3QSEQoJd2FsbGV0X2lkGAEgASgJEhMKBmN1cnNvchgCIAEoCUgAiAEBEhEKCXBhZ2Vfc2l6ZRgDIAEoBUIJCgdfY3Vyc29yIp0CChdXYWxsZXRMZWRnZXJJdGVtR3JwY0R0bxIKCgJpZBgBIAEoCRIRCgl3YWxsZXRfaWQYAiABKAkSDAoEdHlwZRgDIAEoBRIUCgxhbW91bnRfZGVsdGEYBCABKAESFQoNYmFsYW5jZV9hZnRlchgFIAEoARIQCghjdXJyZW5jeRgGIAEoCRIgChNyZWZlcmVuY2VfZW50aXR5X2lkGAcgASgJSACIAQESGAoLZGVzY3JpcHRpb24YCCABKAlIAYgBARIyCg5jcmVhdGVkX2F0X3V0YxgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCFgoUX3JlZmVyZW5jZV9lbnRpdHlfaWRCDgoMX2Rlc2NyaXB0aW9uIpIBChtHZXRXYWxsZXRMZWRnZXJHcnBjUmVzcG9uc2USNwoFaXRlbXMYASADKAsyKC5la2lwLmJpbGxpbmcudjEuV2FsbGV0TGVkZ2VySXRlbUdycGNEdG8SGAoLbmV4dF9jdXJzb3IYAiABKAlIAIgBARIQCghoYXNfbW9yZRgDIAEoCEIOCgxfbmV4dF9jdXJzb3IizgIKGkluaXRpYXRlUGF5bWVudEdycGNSZXF1ZXN0EhcKD2lkZW1wb3RlbmN5X2tleRgBIAEoCRIPCgdwdXJwb3NlGAIgASgFEhsKE3JlZmVyZW5jZV9lbnRpdHlfaWQYAyABKAkSDwoHZ2F0ZXdheRgEIAEoBRIWCgl3YWxsZXRfaWQYBSABKAlIAIgBARIaCg10b3BfdXBfYW1vdW50GAYgASgBSAGIAQESFwoKcHJvbW9fY29kZRgHIAEoCUgCiAEBEhoKEnVzZV93YWxsZXRfYmFsYW5jZRgIIAEoCBIkChdyZXF1ZXN0ZWRfd2FsbGV0X2Ftb3VudBgJIAEoAUgDiAEBQgwKCl93YWxsZXRfaWRCEAoOX3RvcF91cF9hbW91bnRCDQoLX3Byb21vX2NvZGVCGgoYX3JlcXVlc3RlZF93YWxsZXRfYW1vdW50IvwCChtJbml0aWF0ZVBheW1lbnRHcnBjUmVzcG9uc2USEgoKcGF5bWVudF9pZBgBIAEoCRIOCgZzdGF0dXMYAiABKAUSDwoHZ2F0ZXdheRgDIAEoBRITCgtiYXNlX2Ftb3VudBgEIAEoARIXCg9kaXNjb3VudF9hbW91bnQYBSABKAESGgoSd2FsbGV0X2Ftb3VudF91c2VkGAYgASgBEh4KFmdhdGV3YXlfcGF5YWJsZV9hbW91bnQYByABKAESEAoIY3VycmVuY3kYCCABKAkSHwoSYXV0aG9yaXR5X29yX3Rva2VuGAkgASgJSACIAQESGAoLcGF5bWVudF91cmwYCiABKAlIAYgBARI3Cg5leHBpcmVzX2F0X3V0YxgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAogBAUIVChNfYXV0aG9yaXR5X29yX3Rva2VuQg4KDF9wYXltZW50X3VybEIRCg9fZXhwaXJlc19hdF91dGMiVAoYVmVyaWZ5UGF5bWVudEdycGNSZXF1ZXN0EhoKEmF1dGhvcml0eV9vcl90b2tlbhgBIAEoCRIcChRpc19nYXRld2F5X3N0YXR1c19vaxgCIAEoCCLhAQoZVmVyaWZ5UGF5bWVudEdycGNSZXNwb25zZRISCgpwYXltZW50X2lkGAEgASgJEg4KBnN0YXR1cxgCIAEoBRIZCgxyZWZlcmVuY2VfaWQYAyABKAlIAIgBARIbCg5mYWlsdXJlX3JlYXNvbhgEIAEoCUgBiAEBEjQKC3BhaWRfYXRfdXRjGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgCiAEBQg8KDV9yZWZlcmVuY2VfaWRCEQoPX2ZhaWx1cmVfcmVhc29uQg4KDF9wYWlkX2F0X3V0YyJzCh5HZXRNeVBheW1lbnRIaXN0b3J5R3JwY1JlcXVlc3QSEwoGc3RhdHVzGAEgASgFSACIAQESEwoGY3Vyc29yGAIgASgJSAGIAQESEQoJcGFnZV9zaXplGAMgASgFQgkKB19zdGF0dXNCCQoHX2N1cnNvciKHBgoZUGF5bWVudFRyYW5zYWN0aW9uR3JwY0R0bxISCgpwYXltZW50X2lkGAEgASgJEg8KB3VzZXJfaWQYAiABKAkSFgoJd2FsbGV0X2lkGAMgASgJSACIAQESDwoHcHVycG9zZRgEIAEoBRIbChNyZWZlcmVuY2VfZW50aXR5X2lkGAUgASgJEhoKDXByb21vX2NvZGVfaWQYBiABKAlIAYgBARITCgtiYXNlX2Ftb3VudBgHIAEoARIXCg9kaXNjb3VudF9hbW91bnQYCCABKAESGgoSd2FsbGV0X2Ftb3VudF91c2VkGAkgASgBEh4KFmdhdGV3YXlfcGF5YWJsZV9hbW91bnQYCiABKAESEAoIY3VycmVuY3kYCyABKAkSDwoHZ2F0ZXdheRgMIAEoBRIfChJhdXRob3JpdHlfb3JfdG9rZW4YDSABKAlIAogBARIZCgxyZWZlcmVuY2VfaWQYDiABKAlIA4gBARIOCgZzdGF0dXMYDyABKAUSGwoOZmFpbHVyZV9yZWFzb24YECABKAlIBIgBARI3Cg5leHBpcmVzX2F0X3V0YxgRIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIBYgBARI0CgtwYWlkX2F0X3V0YxgSIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIBogBARI4Cg9yZWZ1bmRlZF9hdF91dGMYEyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSAeIAQESMgoOY3JlYXRlZF9hdF91dGMYFCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgwKCl93YWxsZXRfaWRCEAoOX3Byb21vX2NvZGVfaWRCFQoTX2F1dGhvcml0eV9vcl90b2tlbkIPCg1fcmVmZXJlbmNlX2lkQhEKD19mYWlsdXJlX3JlYXNvbkIRCg9fZXhwaXJlc19hdF91dGNCDgoMX3BhaWRfYXRfdXRjQhIKEF9yZWZ1bmRlZF9hdF91dGMimAEKH0dldE15UGF5bWVudEhpc3RvcnlHcnBjUmVzcG9uc2USOQoFaXRlbXMYASADKAsyKi5la2lwLmJpbGxpbmcudjEuUGF5bWVudFRyYW5zYWN0aW9uR3JwY0R0bxIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciI2Ch1BZG1pbkFkanVzdFdhbGxldEdycGNSZXNwb25zZRIVCg1iYWxhbmNlX2FmdGVyGAEgASgBInUKHEFkbWluQWRqdXN0V2FsbGV0R3JwY1JlcXVlc3QSFwoPaWRlbXBvdGVuY3lfa2V5GAEgASgJEhEKCXdhbGxldF9pZBgCIAEoCRIUCgxhbW91bnRfZGVsdGEYAyABKAESEwoLZGVzY3JpcHRpb24YBCABKAkicQoYUmVmdW5kUGF5bWVudEdycGNSZXF1ZXN0EhcKD2lkZW1wb3RlbmN5X2tleRgBIAEoCRISCgpwYXltZW50X2lkGAIgASgJEhgKC2Rlc2NyaXB0aW9uGAMgASgJSACIAQFCDgoMX2Rlc2NyaXB0aW9uIjQKGVJlZnVuZFBheW1lbnRHcnBjUmVzcG9uc2USFwoPcmVmdW5kZWRfYW1vdW50GAEgASgBMroJCgtCaWxsaW5nR3JwYxJjCgxDcmVhdGVXYWxsZXQSKC5la2lwLmJpbGxpbmcudjEuQ3JlYXRlV2FsbGV0R3JwY1JlcXVlc3QaKS5la2lwLmJpbGxpbmcudjEuQ3JlYXRlV2FsbGV0R3JwY1Jlc3BvbnNlEncKFFVwZGF0ZVdhbGxldFNldHRpbmdzEjAuZWtpcC5iaWxsaW5nLnYxLlVwZGF0ZVdhbGxldFNldHRpbmdzR3JwY1JlcXVlc3QaLS5la2lwLmJpbGxpbmcudjEuQmlsbGluZ09wZXJhdGlvbkdycGNSZXNwb25zZRJnChBEZWFjdGl2YXRlV2FsbGV0EiQuZWtpcC5iaWxsaW5nLnYxLldhbGxldElkR3JwY1JlcXVlc3QaLS5la2lwLmJpbGxpbmcudjEuQmlsbGluZ09wZXJhdGlvbkdycGNSZXNwb25zZRJlCg5BY3RpdmF0ZVdhbGxldBIkLmVraXAuYmlsbGluZy52MS5XYWxsZXRJZEdycGNSZXF1ZXN0Gi0uZWtpcC5iaWxsaW5nLnYxLkJpbGxpbmdPcGVyYXRpb25HcnBjUmVzcG9uc2USYwoMR2V0TXlXYWxsZXRzEiguZWtpcC5iaWxsaW5nLnYxLkdldE15V2FsbGV0c0dycGNSZXF1ZXN0GikuZWtpcC5iaWxsaW5nLnYxLkdldE15V2FsbGV0c0dycGNSZXNwb25zZRJsCg9HZXRXYWxsZXRMZWRnZXISKy5la2lwLmJpbGxpbmcudjEuR2V0V2FsbGV0TGVkZ2VyR3JwY1JlcXVlc3QaLC5la2lwLmJpbGxpbmcudjEuR2V0V2FsbGV0TGVkZ2VyR3JwY1Jlc3BvbnNlEmwKD0luaXRpYXRlUGF5bWVudBIrLmVraXAuYmlsbGluZy52MS5Jbml0aWF0ZVBheW1lbnRHcnBjUmVxdWVzdBosLmVraXAuYmlsbGluZy52MS5Jbml0aWF0ZVBheW1lbnRHcnBjUmVzcG9uc2USZgoNVmVyaWZ5UGF5bWVudBIpLmVraXAuYmlsbGluZy52MS5WZXJpZnlQYXltZW50R3JwY1JlcXVlc3QaKi5la2lwLmJpbGxpbmcudjEuVmVyaWZ5UGF5bWVudEdycGNSZXNwb25zZRJ4ChNHZXRNeVBheW1lbnRIaXN0b3J5Ei8uZWtpcC5iaWxsaW5nLnYxLkdldE15UGF5bWVudEhpc3RvcnlHcnBjUmVxdWVzdBowLmVraXAuYmlsbGluZy52MS5HZXRNeVBheW1lbnRIaXN0b3J5R3JwY1Jlc3BvbnNlEnIKEUFkbWluQWRqdXN0V2FsbGV0Ei0uZWtpcC5iaWxsaW5nLnYxLkFkbWluQWRqdXN0V2FsbGV0R3JwY1JlcXVlc3QaLi5la2lwLmJpbGxpbmcudjEuQWRtaW5BZGp1c3RXYWxsZXRHcnBjUmVzcG9uc2USZgoNUmVmdW5kUGF5bWVudBIpLmVraXAuYmlsbGluZy52MS5SZWZ1bmRQYXltZW50R3JwY1JlcXVlc3QaKi5la2lwLmJpbGxpbmcudjEuUmVmdW5kUGF5bWVudEdycGNSZXNwb25zZUIYqgIVRWtpcC5BcGkuR3JwYy5CaWxsaW5nYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Cg1iaWxsaW5nLnByb3RvEg9la2lwLmJpbGxpbmcudjEiXQoXQ3JlYXRlV2FsbGV0R3JwY1JlcXVlc3QSEAoIY3VycmVuY3kYASABKAkSEgoFbGFiZWwYAiABKAlIAIgBARISCgppc19kZWZhdWx0GAMgASgIQggKBl9sYWJlbCItChhDcmVhdGVXYWxsZXRHcnBjUmVzcG9uc2USEQoJd2FsbGV0X2lkGAEgASgJIlsKE1dhbGxldFNldHRpbmdzUGF0Y2gSEgoFbGFiZWwYASABKAlIAIgBARIXCgppc19kZWZhdWx0GAIgASgISAGIAQFCCAoGX2xhYmVsQg0KC19pc19kZWZhdWx0IpoBCh9VcGRhdGVXYWxsZXRTZXR0aW5nc0dycGNSZXF1ZXN0EhEKCXdhbGxldF9pZBgBIAEoCRIzCgVwYXRjaBgCIAEoCzIkLmVraXAuYmlsbGluZy52MS5XYWxsZXRTZXR0aW5nc1BhdGNoEi8KC3VwZGF0ZV9tYXNrGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLkZpZWxkTWFzayIoChNXYWxsZXRJZEdycGNSZXF1ZXN0EhEKCXdhbGxldF9pZBgBIAEoCSIvChxCaWxsaW5nT3BlcmF0aW9uR3JwY1Jlc3BvbnNlEg8KB3N1Y2Nlc3MYASABKAgiMwoXR2V0TXlXYWxsZXRzR3JwY1JlcXVlc3QSGAoQaW5jbHVkZV9pbmFjdGl2ZRgBIAEoCCLSAgoRVXNlcldhbGxldEdycGNEdG8SEQoJd2FsbGV0X2lkGAEgASgJEg8KB3VzZXJfaWQYAiABKAkSEAoIY3VycmVuY3kYAyABKAkSEgoFbGFiZWwYBCABKAlIAIgBARISCgppc19kZWZhdWx0GAUgASgIEhEKCWlzX2FjdGl2ZRgGIAEoCBIPCgdiYWxhbmNlGAcgASgBEhYKDmxvY2tlZF9iYWxhbmNlGAggASgBEhkKEWF2YWlsYWJsZV9iYWxhbmNlGAkgASgBEjIKDmNyZWF0ZWRfYXRfdXRjGAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI3Cg51cGRhdGVkX2F0X3V0YxgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAYgBAUIICgZfbGFiZWxCEQoPX3VwZGF0ZWRfYXRfdXRjIk0KGEdldE15V2FsbGV0c0dycGNSZXNwb25zZRIxCgVpdGVtcxgBIAMoCzIiLmVraXAuYmlsbGluZy52MS5Vc2VyV2FsbGV0R3JwY0R0byJiChpHZXRXYWxsZXRMZWRnZXJHcnBjUmVxdWVzdBIRCgl3YWxsZXRfaWQYASABKAkSEwoGY3Vyc29yGAIgASgJSACIAQESEQoJcGFnZV9zaXplGAMgASgFQgkKB19jdXJzb3IinQIKF1dhbGxldExlZGdlckl0ZW1HcnBjRHRvEgoKAmlkGAEgASgJEhEKCXdhbGxldF9pZBgCIAEoCRIMCgR0eXBlGAMgASgFEhQKDGFtb3VudF9kZWx0YRgEIAEoARIVCg1iYWxhbmNlX2FmdGVyGAUgASgBEhAKCGN1cnJlbmN5GAYgASgJEiAKE3JlZmVyZW5jZV9lbnRpdHlfaWQYByABKAlIAIgBARIYCgtkZXNjcmlwdGlvbhgIIAEoCUgBiAEBEjIKDmNyZWF0ZWRfYXRfdXRjGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIWChRfcmVmZXJlbmNlX2VudGl0eV9pZEIOCgxfZGVzY3JpcHRpb24ikgEKG0dldFdhbGxldExlZGdlckdycGNSZXNwb25zZRI3CgVpdGVtcxgBIAMoCzIoLmVraXAuYmlsbGluZy52MS5XYWxsZXRMZWRnZXJJdGVtR3JwY0R0bxIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciLOAgoaSW5pdGlhdGVQYXltZW50R3JwY1JlcXVlc3QSFwoPaWRlbXBvdGVuY3lfa2V5GAEgASgJEg8KB3B1cnBvc2UYAiABKAUSGwoTcmVmZXJlbmNlX2VudGl0eV9pZBgDIAEoCRIPCgdnYXRld2F5GAQgASgFEhYKCXdhbGxldF9pZBgFIAEoCUgAiAEBEhoKDXRvcF91cF9hbW91bnQYBiABKAFIAYgBARIXCgpwcm9tb19jb2RlGAcgASgJSAKIAQESGgoSdXNlX3dhbGxldF9iYWxhbmNlGAggASgIEiQKF3JlcXVlc3RlZF93YWxsZXRfYW1vdW50GAkgASgBSAOIAQFCDAoKX3dhbGxldF9pZEIQCg5fdG9wX3VwX2Ftb3VudEINCgtfcHJvbW9fY29kZUIaChhfcmVxdWVzdGVkX3dhbGxldF9hbW91bnQi/AIKG0luaXRpYXRlUGF5bWVudEdycGNSZXNwb25zZRISCgpwYXltZW50X2lkGAEgASgJEg4KBnN0YXR1cxgCIAEoBRIPCgdnYXRld2F5GAMgASgFEhMKC2Jhc2VfYW1vdW50GAQgASgBEhcKD2Rpc2NvdW50X2Ftb3VudBgFIAEoARIaChJ3YWxsZXRfYW1vdW50X3VzZWQYBiABKAESHgoWZ2F0ZXdheV9wYXlhYmxlX2Ftb3VudBgHIAEoARIQCghjdXJyZW5jeRgIIAEoCRIfChJhdXRob3JpdHlfb3JfdG9rZW4YCSABKAlIAIgBARIYCgtwYXltZW50X3VybBgKIAEoCUgBiAEBEjcKDmV4cGlyZXNfYXRfdXRjGAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgCiAEBQhUKE19hdXRob3JpdHlfb3JfdG9rZW5CDgoMX3BheW1lbnRfdXJsQhEKD19leHBpcmVzX2F0X3V0YyJUChhWZXJpZnlQYXltZW50R3JwY1JlcXVlc3QSGgoSYXV0aG9yaXR5X29yX3Rva2VuGAEgASgJEhwKFGlzX2dhdGV3YXlfc3RhdHVzX29rGAIgASgIIuEBChlWZXJpZnlQYXltZW50R3JwY1Jlc3BvbnNlEhIKCnBheW1lbnRfaWQYASABKAkSDgoGc3RhdHVzGAIgASgFEhkKDHJlZmVyZW5jZV9pZBgDIAEoCUgAiAEBEhsKDmZhaWx1cmVfcmVhc29uGAQgASgJSAGIAQESNAoLcGFpZF9hdF91dGMYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSAKIAQFCDwoNX3JlZmVyZW5jZV9pZEIRCg9fZmFpbHVyZV9yZWFzb25CDgoMX3BhaWRfYXRfdXRjInMKHkdldE15UGF5bWVudEhpc3RvcnlHcnBjUmVxdWVzdBITCgZzdGF0dXMYASABKAVIAIgBARITCgZjdXJzb3IYAiABKAlIAYgBARIRCglwYWdlX3NpemUYAyABKAVCCQoHX3N0YXR1c0IJCgdfY3Vyc29yIocGChlQYXltZW50VHJhbnNhY3Rpb25HcnBjRHRvEhIKCnBheW1lbnRfaWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRIWCgl3YWxsZXRfaWQYAyABKAlIAIgBARIPCgdwdXJwb3NlGAQgASgFEhsKE3JlZmVyZW5jZV9lbnRpdHlfaWQYBSABKAkSGgoNcHJvbW9fY29kZV9pZBgGIAEoCUgBiAEBEhMKC2Jhc2VfYW1vdW50GAcgASgBEhcKD2Rpc2NvdW50X2Ftb3VudBgIIAEoARIaChJ3YWxsZXRfYW1vdW50X3VzZWQYCSABKAESHgoWZ2F0ZXdheV9wYXlhYmxlX2Ftb3VudBgKIAEoARIQCghjdXJyZW5jeRgLIAEoCRIPCgdnYXRld2F5GAwgASgFEh8KEmF1dGhvcml0eV9vcl90b2tlbhgNIAEoCUgCiAEBEhkKDHJlZmVyZW5jZV9pZBgOIAEoCUgDiAEBEg4KBnN0YXR1cxgPIAEoBRIbCg5mYWlsdXJlX3JlYXNvbhgQIAEoCUgEiAEBEjcKDmV4cGlyZXNfYXRfdXRjGBEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgFiAEBEjQKC3BhaWRfYXRfdXRjGBIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgGiAEBEjgKD3JlZnVuZGVkX2F0X3V0YxgTIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIB4gBARIyCg5jcmVhdGVkX2F0X3V0YxgUIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCDAoKX3dhbGxldF9pZEIQCg5fcHJvbW9fY29kZV9pZEIVChNfYXV0aG9yaXR5X29yX3Rva2VuQg8KDV9yZWZlcmVuY2VfaWRCEQoPX2ZhaWx1cmVfcmVhc29uQhEKD19leHBpcmVzX2F0X3V0Y0IOCgxfcGFpZF9hdF91dGNCEgoQX3JlZnVuZGVkX2F0X3V0YyKYAQofR2V0TXlQYXltZW50SGlzdG9yeUdycGNSZXNwb25zZRI5CgVpdGVtcxgBIAMoCzIqLmVraXAuYmlsbGluZy52MS5QYXltZW50VHJhbnNhY3Rpb25HcnBjRHRvEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESEAoIaGFzX21vcmUYAyABKAhCDgoMX25leHRfY3Vyc29yIjYKHUFkbWluQWRqdXN0V2FsbGV0R3JwY1Jlc3BvbnNlEhUKDWJhbGFuY2VfYWZ0ZXIYASABKAEidQocQWRtaW5BZGp1c3RXYWxsZXRHcnBjUmVxdWVzdBIXCg9pZGVtcG90ZW5jeV9rZXkYASABKAkSEQoJd2FsbGV0X2lkGAIgASgJEhQKDGFtb3VudF9kZWx0YRgDIAEoARITCgtkZXNjcmlwdGlvbhgEIAEoCSJxChhSZWZ1bmRQYXltZW50R3JwY1JlcXVlc3QSFwoPaWRlbXBvdGVuY3lfa2V5GAEgASgJEhIKCnBheW1lbnRfaWQYAiABKAkSGAoLZGVzY3JpcHRpb24YAyABKAlIAIgBAUIOCgxfZGVzY3JpcHRpb24iNAoZUmVmdW5kUGF5bWVudEdycGNSZXNwb25zZRIXCg9yZWZ1bmRlZF9hbW91bnQYASABKAEioAIKF1BsYW5FbnRpdGxlbWVudHNHcnBjRHRvEhgKEG1heF9hY3RpdmVfZWtpcHMYASABKAUSHwoXZGFpbHlfYWlfbWVzc2FnZXNfcXVvdGEYAiABKAUSIgoaY2FuX2NyZWF0ZV9yZWN1cnJpbmdfZWtpcHMYAyABKAgSIQoZY2FuX2NyZWF0ZV9idXNpbmVzc19la2lwcxgEIAEoCBJPCgxjdXN0b21fcGVya3MYBSADKAsyOS5la2lwLmJpbGxpbmcudjEuUGxhbkVudGl0bGVtZW50c0dycGNEdG8uQ3VzdG9tUGVya3NFbnRyeRoyChBDdXN0b21QZXJrc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiIQofR2V0U3Vic2NyaXB0aW9uUGxhbnNHcnBjUmVxdWVzdCKAAgoXU3Vic2NyaXB0aW9uUGxhbkdycGNEdG8SDwoHcGxhbl9pZBgBIAEoCRIMCgRjb2RlGAIgASgJEg0KBXRpdGxlGAMgASgJEhQKDHByaWNlX2Ftb3VudBgEIAEoARIWCg5wcmljZV9jdXJyZW5jeRgFIAEoCRIVCg1kdXJhdGlvbl9kYXlzGAYgASgFEj4KDGVudGl0bGVtZW50cxgHIAEoCzIoLmVraXAuYmlsbGluZy52MS5QbGFuRW50aXRsZW1lbnRzR3JwY0R0bxIyCg5jcmVhdGVkX2F0X3V0YxgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiWwogR2V0U3Vic2NyaXB0aW9uUGxhbnNHcnBjUmVzcG9uc2USNwoFaXRlbXMYASADKAsyKC5la2lwLmJpbGxpbmcudjEuU3Vic2NyaXB0aW9uUGxhbkdycGNEdG8iHgocR2V0TXlTdWJzY3JpcHRpb25HcnBjUmVxdWVzdCKOBQodR2V0TXlTdWJzY3JpcHRpb25HcnBjUmVzcG9uc2USGAoQaGFzX3N1YnNjcmlwdGlvbhgBIAEoCBIUCgdwbGFuX2lkGAIgASgJSACIAQESFgoJcGxhbl9jb2RlGAMgASgJSAGIAQESFwoKcGxhbl90aXRsZRgEIAEoCUgCiAEBEhQKDHByaWNlX2Ftb3VudBgFIAEoARIbCg5wcmljZV9jdXJyZW5jeRgGIAEoCUgDiAEBEhUKDWR1cmF0aW9uX2RheXMYByABKAUSNgoNc3RhcnRzX2F0X3V0YxgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIBIgBARI3Cg5leHBpcmVzX2F0X3V0YxgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIBYgBARIRCglpc19hY3RpdmUYCiABKAgSQwoMZW50aXRsZW1lbnRzGAsgASgLMiguZWtpcC5iaWxsaW5nLnYxLlBsYW5FbnRpdGxlbWVudHNHcnBjRHRvSAaIAQESFQoNYWlfcXVvdGFfdXNlZBgMIAEoBRIWCg5haV9xdW90YV9saW1pdBgNIAEoBRI+ChVhaV9xdW90YV9yZXNldF9hdF91dGMYDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSAeIAQFCCgoIX3BsYW5faWRCDAoKX3BsYW5fY29kZUINCgtfcGxhbl90aXRsZUIRCg9fcHJpY2VfY3VycmVuY3lCEAoOX3N0YXJ0c19hdF91dGNCEQoPX2V4cGlyZXNfYXRfdXRjQg8KDV9lbnRpdGxlbWVudHNCGAoWX2FpX3F1b3RhX3Jlc2V0X2F0X3V0YzKrCwoLQmlsbGluZ0dycGMSYwoMQ3JlYXRlV2FsbGV0EiguZWtpcC5iaWxsaW5nLnYxLkNyZWF0ZVdhbGxldEdycGNSZXF1ZXN0GikuZWtpcC5iaWxsaW5nLnYxLkNyZWF0ZVdhbGxldEdycGNSZXNwb25zZRJ3ChRVcGRhdGVXYWxsZXRTZXR0aW5ncxIwLmVraXAuYmlsbGluZy52MS5VcGRhdGVXYWxsZXRTZXR0aW5nc0dycGNSZXF1ZXN0Gi0uZWtpcC5iaWxsaW5nLnYxLkJpbGxpbmdPcGVyYXRpb25HcnBjUmVzcG9uc2USZwoQRGVhY3RpdmF0ZVdhbGxldBIkLmVraXAuYmlsbGluZy52MS5XYWxsZXRJZEdycGNSZXF1ZXN0Gi0uZWtpcC5iaWxsaW5nLnYxLkJpbGxpbmdPcGVyYXRpb25HcnBjUmVzcG9uc2USZQoOQWN0aXZhdGVXYWxsZXQSJC5la2lwLmJpbGxpbmcudjEuV2FsbGV0SWRHcnBjUmVxdWVzdBotLmVraXAuYmlsbGluZy52MS5CaWxsaW5nT3BlcmF0aW9uR3JwY1Jlc3BvbnNlEmMKDEdldE15V2FsbGV0cxIoLmVraXAuYmlsbGluZy52MS5HZXRNeVdhbGxldHNHcnBjUmVxdWVzdBopLmVraXAuYmlsbGluZy52MS5HZXRNeVdhbGxldHNHcnBjUmVzcG9uc2USbAoPR2V0V2FsbGV0TGVkZ2VyEisuZWtpcC5iaWxsaW5nLnYxLkdldFdhbGxldExlZGdlckdycGNSZXF1ZXN0GiwuZWtpcC5iaWxsaW5nLnYxLkdldFdhbGxldExlZGdlckdycGNSZXNwb25zZRJsCg9Jbml0aWF0ZVBheW1lbnQSKy5la2lwLmJpbGxpbmcudjEuSW5pdGlhdGVQYXltZW50R3JwY1JlcXVlc3QaLC5la2lwLmJpbGxpbmcudjEuSW5pdGlhdGVQYXltZW50R3JwY1Jlc3BvbnNlEmYKDVZlcmlmeVBheW1lbnQSKS5la2lwLmJpbGxpbmcudjEuVmVyaWZ5UGF5bWVudEdycGNSZXF1ZXN0GiouZWtpcC5iaWxsaW5nLnYxLlZlcmlmeVBheW1lbnRHcnBjUmVzcG9uc2USeAoTR2V0TXlQYXltZW50SGlzdG9yeRIvLmVraXAuYmlsbGluZy52MS5HZXRNeVBheW1lbnRIaXN0b3J5R3JwY1JlcXVlc3QaMC5la2lwLmJpbGxpbmcudjEuR2V0TXlQYXltZW50SGlzdG9yeUdycGNSZXNwb25zZRJyChFBZG1pbkFkanVzdFdhbGxldBItLmVraXAuYmlsbGluZy52MS5BZG1pbkFkanVzdFdhbGxldEdycGNSZXF1ZXN0Gi4uZWtpcC5iaWxsaW5nLnYxLkFkbWluQWRqdXN0V2FsbGV0R3JwY1Jlc3BvbnNlEmYKDVJlZnVuZFBheW1lbnQSKS5la2lwLmJpbGxpbmcudjEuUmVmdW5kUGF5bWVudEdycGNSZXF1ZXN0GiouZWtpcC5iaWxsaW5nLnYxLlJlZnVuZFBheW1lbnRHcnBjUmVzcG9uc2USewoUR2V0U3Vic2NyaXB0aW9uUGxhbnMSMC5la2lwLmJpbGxpbmcudjEuR2V0U3Vic2NyaXB0aW9uUGxhbnNHcnBjUmVxdWVzdBoxLmVraXAuYmlsbGluZy52MS5HZXRTdWJzY3JpcHRpb25QbGFuc0dycGNSZXNwb25zZRJyChFHZXRNeVN1YnNjcmlwdGlvbhItLmVraXAuYmlsbGluZy52MS5HZXRNeVN1YnNjcmlwdGlvbkdycGNSZXF1ZXN0Gi4uZWtpcC5iaWxsaW5nLnYxLkdldE15U3Vic2NyaXB0aW9uR3JwY1Jlc3BvbnNlQhiqAhVFa2lwLkFwaS5HcnBjLkJpbGxpbmdiBnByb3RvMw", [file_google_protobuf_field_mask, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message ekip.billing.v1.CreateWalletGrpcRequest
@@ -59,6 +59,28 @@ export const CreateWalletGrpcResponseSchema: GenMessage<CreateWalletGrpcResponse
   messageDesc(file_billing, 1);
 
 /**
+ * @generated from message ekip.billing.v1.WalletSettingsPatch
+ */
+export type WalletSettingsPatch = Message<"ekip.billing.v1.WalletSettingsPatch"> & {
+  /**
+   * @generated from field: optional string label = 1;
+   */
+  label?: string | undefined;
+
+  /**
+   * @generated from field: optional bool is_default = 2;
+   */
+  isDefault?: boolean | undefined;
+};
+
+/**
+ * Describes the message ekip.billing.v1.WalletSettingsPatch.
+ * Use `create(WalletSettingsPatchSchema)` to create a new message.
+ */
+export const WalletSettingsPatchSchema: GenMessage<WalletSettingsPatch> = /*@__PURE__*/
+  messageDesc(file_billing, 2);
+
+/**
  * @generated from message ekip.billing.v1.UpdateWalletSettingsGrpcRequest
  */
 export type UpdateWalletSettingsGrpcRequest = Message<"ekip.billing.v1.UpdateWalletSettingsGrpcRequest"> & {
@@ -68,14 +90,14 @@ export type UpdateWalletSettingsGrpcRequest = Message<"ekip.billing.v1.UpdateWal
   walletId: string;
 
   /**
-   * @generated from field: optional string label = 2;
+   * @generated from field: ekip.billing.v1.WalletSettingsPatch patch = 2;
    */
-  label?: string | undefined;
+  patch?: WalletSettingsPatch | undefined;
 
   /**
-   * @generated from field: bool is_default = 3;
+   * @generated from field: google.protobuf.FieldMask update_mask = 3;
    */
-  isDefault: boolean;
+  updateMask?: FieldMask | undefined;
 };
 
 /**
@@ -83,7 +105,7 @@ export type UpdateWalletSettingsGrpcRequest = Message<"ekip.billing.v1.UpdateWal
  * Use `create(UpdateWalletSettingsGrpcRequestSchema)` to create a new message.
  */
 export const UpdateWalletSettingsGrpcRequestSchema: GenMessage<UpdateWalletSettingsGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_billing, 2);
+  messageDesc(file_billing, 3);
 
 /**
  * @generated from message ekip.billing.v1.WalletIdGrpcRequest
@@ -100,7 +122,7 @@ export type WalletIdGrpcRequest = Message<"ekip.billing.v1.WalletIdGrpcRequest">
  * Use `create(WalletIdGrpcRequestSchema)` to create a new message.
  */
 export const WalletIdGrpcRequestSchema: GenMessage<WalletIdGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_billing, 3);
+  messageDesc(file_billing, 4);
 
 /**
  * @generated from message ekip.billing.v1.BillingOperationGrpcResponse
@@ -117,7 +139,7 @@ export type BillingOperationGrpcResponse = Message<"ekip.billing.v1.BillingOpera
  * Use `create(BillingOperationGrpcResponseSchema)` to create a new message.
  */
 export const BillingOperationGrpcResponseSchema: GenMessage<BillingOperationGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_billing, 4);
+  messageDesc(file_billing, 5);
 
 /**
  * @generated from message ekip.billing.v1.GetMyWalletsGrpcRequest
@@ -134,7 +156,7 @@ export type GetMyWalletsGrpcRequest = Message<"ekip.billing.v1.GetMyWalletsGrpcR
  * Use `create(GetMyWalletsGrpcRequestSchema)` to create a new message.
  */
 export const GetMyWalletsGrpcRequestSchema: GenMessage<GetMyWalletsGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_billing, 5);
+  messageDesc(file_billing, 6);
 
 /**
  * @generated from message ekip.billing.v1.UserWalletGrpcDto
@@ -201,7 +223,7 @@ export type UserWalletGrpcDto = Message<"ekip.billing.v1.UserWalletGrpcDto"> & {
  * Use `create(UserWalletGrpcDtoSchema)` to create a new message.
  */
 export const UserWalletGrpcDtoSchema: GenMessage<UserWalletGrpcDto> = /*@__PURE__*/
-  messageDesc(file_billing, 6);
+  messageDesc(file_billing, 7);
 
 /**
  * @generated from message ekip.billing.v1.GetMyWalletsGrpcResponse
@@ -218,7 +240,7 @@ export type GetMyWalletsGrpcResponse = Message<"ekip.billing.v1.GetMyWalletsGrpc
  * Use `create(GetMyWalletsGrpcResponseSchema)` to create a new message.
  */
 export const GetMyWalletsGrpcResponseSchema: GenMessage<GetMyWalletsGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_billing, 7);
+  messageDesc(file_billing, 8);
 
 /**
  * @generated from message ekip.billing.v1.GetWalletLedgerGrpcRequest
@@ -245,7 +267,7 @@ export type GetWalletLedgerGrpcRequest = Message<"ekip.billing.v1.GetWalletLedge
  * Use `create(GetWalletLedgerGrpcRequestSchema)` to create a new message.
  */
 export const GetWalletLedgerGrpcRequestSchema: GenMessage<GetWalletLedgerGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_billing, 8);
+  messageDesc(file_billing, 9);
 
 /**
  * @generated from message ekip.billing.v1.WalletLedgerItemGrpcDto
@@ -302,7 +324,7 @@ export type WalletLedgerItemGrpcDto = Message<"ekip.billing.v1.WalletLedgerItemG
  * Use `create(WalletLedgerItemGrpcDtoSchema)` to create a new message.
  */
 export const WalletLedgerItemGrpcDtoSchema: GenMessage<WalletLedgerItemGrpcDto> = /*@__PURE__*/
-  messageDesc(file_billing, 9);
+  messageDesc(file_billing, 10);
 
 /**
  * @generated from message ekip.billing.v1.GetWalletLedgerGrpcResponse
@@ -329,7 +351,7 @@ export type GetWalletLedgerGrpcResponse = Message<"ekip.billing.v1.GetWalletLedg
  * Use `create(GetWalletLedgerGrpcResponseSchema)` to create a new message.
  */
 export const GetWalletLedgerGrpcResponseSchema: GenMessage<GetWalletLedgerGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_billing, 10);
+  messageDesc(file_billing, 11);
 
 /**
  * @generated from message ekip.billing.v1.InitiatePaymentGrpcRequest
@@ -386,7 +408,7 @@ export type InitiatePaymentGrpcRequest = Message<"ekip.billing.v1.InitiatePaymen
  * Use `create(InitiatePaymentGrpcRequestSchema)` to create a new message.
  */
 export const InitiatePaymentGrpcRequestSchema: GenMessage<InitiatePaymentGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_billing, 11);
+  messageDesc(file_billing, 12);
 
 /**
  * @generated from message ekip.billing.v1.InitiatePaymentGrpcResponse
@@ -453,7 +475,7 @@ export type InitiatePaymentGrpcResponse = Message<"ekip.billing.v1.InitiatePayme
  * Use `create(InitiatePaymentGrpcResponseSchema)` to create a new message.
  */
 export const InitiatePaymentGrpcResponseSchema: GenMessage<InitiatePaymentGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_billing, 12);
+  messageDesc(file_billing, 13);
 
 /**
  * @generated from message ekip.billing.v1.VerifyPaymentGrpcRequest
@@ -475,7 +497,7 @@ export type VerifyPaymentGrpcRequest = Message<"ekip.billing.v1.VerifyPaymentGrp
  * Use `create(VerifyPaymentGrpcRequestSchema)` to create a new message.
  */
 export const VerifyPaymentGrpcRequestSchema: GenMessage<VerifyPaymentGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_billing, 13);
+  messageDesc(file_billing, 14);
 
 /**
  * @generated from message ekip.billing.v1.VerifyPaymentGrpcResponse
@@ -512,7 +534,7 @@ export type VerifyPaymentGrpcResponse = Message<"ekip.billing.v1.VerifyPaymentGr
  * Use `create(VerifyPaymentGrpcResponseSchema)` to create a new message.
  */
 export const VerifyPaymentGrpcResponseSchema: GenMessage<VerifyPaymentGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_billing, 14);
+  messageDesc(file_billing, 15);
 
 /**
  * @generated from message ekip.billing.v1.GetMyPaymentHistoryGrpcRequest
@@ -539,7 +561,7 @@ export type GetMyPaymentHistoryGrpcRequest = Message<"ekip.billing.v1.GetMyPayme
  * Use `create(GetMyPaymentHistoryGrpcRequestSchema)` to create a new message.
  */
 export const GetMyPaymentHistoryGrpcRequestSchema: GenMessage<GetMyPaymentHistoryGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_billing, 15);
+  messageDesc(file_billing, 16);
 
 /**
  * @generated from message ekip.billing.v1.PaymentTransactionGrpcDto
@@ -651,7 +673,7 @@ export type PaymentTransactionGrpcDto = Message<"ekip.billing.v1.PaymentTransact
  * Use `create(PaymentTransactionGrpcDtoSchema)` to create a new message.
  */
 export const PaymentTransactionGrpcDtoSchema: GenMessage<PaymentTransactionGrpcDto> = /*@__PURE__*/
-  messageDesc(file_billing, 16);
+  messageDesc(file_billing, 17);
 
 /**
  * @generated from message ekip.billing.v1.GetMyPaymentHistoryGrpcResponse
@@ -678,7 +700,7 @@ export type GetMyPaymentHistoryGrpcResponse = Message<"ekip.billing.v1.GetMyPaym
  * Use `create(GetMyPaymentHistoryGrpcResponseSchema)` to create a new message.
  */
 export const GetMyPaymentHistoryGrpcResponseSchema: GenMessage<GetMyPaymentHistoryGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_billing, 17);
+  messageDesc(file_billing, 18);
 
 /**
  * @generated from message ekip.billing.v1.AdminAdjustWalletGrpcResponse
@@ -695,7 +717,7 @@ export type AdminAdjustWalletGrpcResponse = Message<"ekip.billing.v1.AdminAdjust
  * Use `create(AdminAdjustWalletGrpcResponseSchema)` to create a new message.
  */
 export const AdminAdjustWalletGrpcResponseSchema: GenMessage<AdminAdjustWalletGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_billing, 18);
+  messageDesc(file_billing, 19);
 
 /**
  * @generated from message ekip.billing.v1.AdminAdjustWalletGrpcRequest
@@ -727,7 +749,7 @@ export type AdminAdjustWalletGrpcRequest = Message<"ekip.billing.v1.AdminAdjustW
  * Use `create(AdminAdjustWalletGrpcRequestSchema)` to create a new message.
  */
 export const AdminAdjustWalletGrpcRequestSchema: GenMessage<AdminAdjustWalletGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_billing, 19);
+  messageDesc(file_billing, 20);
 
 /**
  * @generated from message ekip.billing.v1.RefundPaymentGrpcRequest
@@ -754,7 +776,7 @@ export type RefundPaymentGrpcRequest = Message<"ekip.billing.v1.RefundPaymentGrp
  * Use `create(RefundPaymentGrpcRequestSchema)` to create a new message.
  */
 export const RefundPaymentGrpcRequestSchema: GenMessage<RefundPaymentGrpcRequest> = /*@__PURE__*/
-  messageDesc(file_billing, 20);
+  messageDesc(file_billing, 21);
 
 /**
  * @generated from message ekip.billing.v1.RefundPaymentGrpcResponse
@@ -771,7 +793,221 @@ export type RefundPaymentGrpcResponse = Message<"ekip.billing.v1.RefundPaymentGr
  * Use `create(RefundPaymentGrpcResponseSchema)` to create a new message.
  */
 export const RefundPaymentGrpcResponseSchema: GenMessage<RefundPaymentGrpcResponse> = /*@__PURE__*/
-  messageDesc(file_billing, 21);
+  messageDesc(file_billing, 22);
+
+/**
+ * @generated from message ekip.billing.v1.PlanEntitlementsGrpcDto
+ */
+export type PlanEntitlementsGrpcDto = Message<"ekip.billing.v1.PlanEntitlementsGrpcDto"> & {
+  /**
+   * @generated from field: int32 max_active_ekips = 1;
+   */
+  maxActiveEkips: number;
+
+  /**
+   * @generated from field: int32 daily_ai_messages_quota = 2;
+   */
+  dailyAiMessagesQuota: number;
+
+  /**
+   * @generated from field: bool can_create_recurring_ekips = 3;
+   */
+  canCreateRecurringEkips: boolean;
+
+  /**
+   * @generated from field: bool can_create_business_ekips = 4;
+   */
+  canCreateBusinessEkips: boolean;
+
+  /**
+   * @generated from field: map<string, string> custom_perks = 5;
+   */
+  customPerks: { [key: string]: string };
+};
+
+/**
+ * Describes the message ekip.billing.v1.PlanEntitlementsGrpcDto.
+ * Use `create(PlanEntitlementsGrpcDtoSchema)` to create a new message.
+ */
+export const PlanEntitlementsGrpcDtoSchema: GenMessage<PlanEntitlementsGrpcDto> = /*@__PURE__*/
+  messageDesc(file_billing, 23);
+
+/**
+ * @generated from message ekip.billing.v1.GetSubscriptionPlansGrpcRequest
+ */
+export type GetSubscriptionPlansGrpcRequest = Message<"ekip.billing.v1.GetSubscriptionPlansGrpcRequest"> & {
+};
+
+/**
+ * Describes the message ekip.billing.v1.GetSubscriptionPlansGrpcRequest.
+ * Use `create(GetSubscriptionPlansGrpcRequestSchema)` to create a new message.
+ */
+export const GetSubscriptionPlansGrpcRequestSchema: GenMessage<GetSubscriptionPlansGrpcRequest> = /*@__PURE__*/
+  messageDesc(file_billing, 24);
+
+/**
+ * @generated from message ekip.billing.v1.SubscriptionPlanGrpcDto
+ */
+export type SubscriptionPlanGrpcDto = Message<"ekip.billing.v1.SubscriptionPlanGrpcDto"> & {
+  /**
+   * @generated from field: string plan_id = 1;
+   */
+  planId: string;
+
+  /**
+   * @generated from field: string code = 2;
+   */
+  code: string;
+
+  /**
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * @generated from field: double price_amount = 4;
+   */
+  priceAmount: number;
+
+  /**
+   * @generated from field: string price_currency = 5;
+   */
+  priceCurrency: string;
+
+  /**
+   * @generated from field: int32 duration_days = 6;
+   */
+  durationDays: number;
+
+  /**
+   * @generated from field: ekip.billing.v1.PlanEntitlementsGrpcDto entitlements = 7;
+   */
+  entitlements?: PlanEntitlementsGrpcDto | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at_utc = 8;
+   */
+  createdAtUtc?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message ekip.billing.v1.SubscriptionPlanGrpcDto.
+ * Use `create(SubscriptionPlanGrpcDtoSchema)` to create a new message.
+ */
+export const SubscriptionPlanGrpcDtoSchema: GenMessage<SubscriptionPlanGrpcDto> = /*@__PURE__*/
+  messageDesc(file_billing, 25);
+
+/**
+ * @generated from message ekip.billing.v1.GetSubscriptionPlansGrpcResponse
+ */
+export type GetSubscriptionPlansGrpcResponse = Message<"ekip.billing.v1.GetSubscriptionPlansGrpcResponse"> & {
+  /**
+   * @generated from field: repeated ekip.billing.v1.SubscriptionPlanGrpcDto items = 1;
+   */
+  items: SubscriptionPlanGrpcDto[];
+};
+
+/**
+ * Describes the message ekip.billing.v1.GetSubscriptionPlansGrpcResponse.
+ * Use `create(GetSubscriptionPlansGrpcResponseSchema)` to create a new message.
+ */
+export const GetSubscriptionPlansGrpcResponseSchema: GenMessage<GetSubscriptionPlansGrpcResponse> = /*@__PURE__*/
+  messageDesc(file_billing, 26);
+
+/**
+ * @generated from message ekip.billing.v1.GetMySubscriptionGrpcRequest
+ */
+export type GetMySubscriptionGrpcRequest = Message<"ekip.billing.v1.GetMySubscriptionGrpcRequest"> & {
+};
+
+/**
+ * Describes the message ekip.billing.v1.GetMySubscriptionGrpcRequest.
+ * Use `create(GetMySubscriptionGrpcRequestSchema)` to create a new message.
+ */
+export const GetMySubscriptionGrpcRequestSchema: GenMessage<GetMySubscriptionGrpcRequest> = /*@__PURE__*/
+  messageDesc(file_billing, 27);
+
+/**
+ * @generated from message ekip.billing.v1.GetMySubscriptionGrpcResponse
+ */
+export type GetMySubscriptionGrpcResponse = Message<"ekip.billing.v1.GetMySubscriptionGrpcResponse"> & {
+  /**
+   * @generated from field: bool has_subscription = 1;
+   */
+  hasSubscription: boolean;
+
+  /**
+   * @generated from field: optional string plan_id = 2;
+   */
+  planId?: string | undefined;
+
+  /**
+   * @generated from field: optional string plan_code = 3;
+   */
+  planCode?: string | undefined;
+
+  /**
+   * @generated from field: optional string plan_title = 4;
+   */
+  planTitle?: string | undefined;
+
+  /**
+   * @generated from field: double price_amount = 5;
+   */
+  priceAmount: number;
+
+  /**
+   * @generated from field: optional string price_currency = 6;
+   */
+  priceCurrency?: string | undefined;
+
+  /**
+   * @generated from field: int32 duration_days = 7;
+   */
+  durationDays: number;
+
+  /**
+   * @generated from field: optional google.protobuf.Timestamp starts_at_utc = 8;
+   */
+  startsAtUtc?: Timestamp | undefined;
+
+  /**
+   * @generated from field: optional google.protobuf.Timestamp expires_at_utc = 9;
+   */
+  expiresAtUtc?: Timestamp | undefined;
+
+  /**
+   * @generated from field: bool is_active = 10;
+   */
+  isActive: boolean;
+
+  /**
+   * @generated from field: optional ekip.billing.v1.PlanEntitlementsGrpcDto entitlements = 11;
+   */
+  entitlements?: PlanEntitlementsGrpcDto | undefined;
+
+  /**
+   * @generated from field: int32 ai_quota_used = 12;
+   */
+  aiQuotaUsed: number;
+
+  /**
+   * @generated from field: int32 ai_quota_limit = 13;
+   */
+  aiQuotaLimit: number;
+
+  /**
+   * @generated from field: optional google.protobuf.Timestamp ai_quota_reset_at_utc = 14;
+   */
+  aiQuotaResetAtUtc?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message ekip.billing.v1.GetMySubscriptionGrpcResponse.
+ * Use `create(GetMySubscriptionGrpcResponseSchema)` to create a new message.
+ */
+export const GetMySubscriptionGrpcResponseSchema: GenMessage<GetMySubscriptionGrpcResponse> = /*@__PURE__*/
+  messageDesc(file_billing, 28);
 
 /**
  * @generated from service ekip.billing.v1.BillingGrpc
@@ -870,6 +1106,24 @@ export const BillingGrpc: GenService<{
     methodKind: "unary";
     input: typeof RefundPaymentGrpcRequestSchema;
     output: typeof RefundPaymentGrpcResponseSchema;
+  },
+  /**
+   * Subscription Catalog & Active Subscription RPCs
+   *
+   * @generated from rpc ekip.billing.v1.BillingGrpc.GetSubscriptionPlans
+   */
+  getSubscriptionPlans: {
+    methodKind: "unary";
+    input: typeof GetSubscriptionPlansGrpcRequestSchema;
+    output: typeof GetSubscriptionPlansGrpcResponseSchema;
+  },
+  /**
+   * @generated from rpc ekip.billing.v1.BillingGrpc.GetMySubscription
+   */
+  getMySubscription: {
+    methodKind: "unary";
+    input: typeof GetMySubscriptionGrpcRequestSchema;
+    output: typeof GetMySubscriptionGrpcResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_billing, 0);

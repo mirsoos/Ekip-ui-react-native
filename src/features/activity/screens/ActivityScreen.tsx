@@ -27,8 +27,14 @@ import { useToast } from '@/src/lib/ToastContext';
 import { getMultiRowContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
 import { useAuthStore } from '@/src/store/authStore';
-import { EkipMemberRole, ekipService } from '@/src/features/ekip/services/ekipService';
-import type { Group, GroupMember, GroupRequest } from '@/src/types/database';
+import {
+  EkipApplicationStatus,
+  EkipMemberRole,
+  ekipService,
+  type HostEkipApplication,
+  type MyEkipApplication,
+} from '@/src/features/ekip/services/ekipService';
+import type { Group, GroupMember, GroupRequest, Profile } from '@/src/types/database';
 
 const categoryIcons: Record<string, IconName> = {
   entertainment: 'PartyPopper',
@@ -37,7 +43,7 @@ const categoryIcons: Record<string, IconName> = {
 
 const EMPTY_GROUP_REQUESTS: GroupRequest[] = [];
 const EMPTY_GROUP_MEMBERS: GroupMember[] = [];
-const keyExtractor = (item: Group | GroupRequest) => item.id;
+const keyExtractor = (item: Group | MyEkipApplication) => item.id;
 
 function ActivityItemSeparator() {
   return <View style={styles.itemSeparator} />;
@@ -60,12 +66,44 @@ export function ActivityScreenComponent({
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
 }) {
-  const { groups, members, requests, updateRequest, addNotification } = useAppData();
+  const { updateRequest } = useAppData();
   const meId = useAuthStore((s) => s.me.id);
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { t, isRTL, language } = useI18n();
   const { showToast } = useToast();
+
+  const [myApplications, setMyApplications] = useState<MyEkipApplication[]>([]);
+  const [myApplicationsCursor, setMyApplicationsCursor] = useState<string | undefined>(undefined);
+  const [myApplicationsHasMore, setMyApplicationsHasMore] = useState(false);
+  const [isLoadingMyApplications, setIsLoadingMyApplications] = useState(false);
+  const [isLoadingMoreMyApplications, setIsLoadingMoreMyApplications] = useState(false);
+  const myApplicationsLoadedRef = useRef(false);
+
+  const loadMyApplications = useCallback(
+    async (cursor?: string) => {
+      const isNextPage = Boolean(cursor);
+      if (isNextPage) setIsLoadingMoreMyApplications(true);
+      else setIsLoadingMyApplications(true);
+      try {
+        const res = await ekipService.getMyEkipApplications({ cursor, pageSize: 20 });
+        setMyApplications((prev) => {
+          const base = isNextPage ? prev : [];
+          const existing = new Set(base.map((item) => item.id));
+          return [...base, ...res.items.filter((item) => !existing.has(item.id))];
+        });
+        setMyApplicationsCursor(res.nextCursor);
+        setMyApplicationsHasMore(res.hasMore && Boolean(res.nextCursor));
+        myApplicationsLoadedRef.current = true;
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+      } finally {
+        if (isNextPage) setIsLoadingMoreMyApplications(false);
+        else setIsLoadingMyApplications(false);
+      }
+    },
+    [language, showToast]
+  );
 
   const [createdGroups, setCreatedGroups] = useState<Group[]>([]);
   const [createdCursor, setCreatedCursor] = useState<string | undefined>(undefined);
@@ -179,6 +217,18 @@ export function ActivityScreenComponent({
     if (!meId) return;
     if (activeTab === 'created' && createdUserIdRef.current === meId) return;
     if (activeTab === 'joined' && joinedUserIdRef.current === meId) return;
+    if (activeTab === 'requested') {
+      if (myApplicationsLoadedRef.current) return;
+      let cancelled = false;
+      const timer = setTimeout(() => {
+        if (cancelled) return;
+        void loadMyApplications();
+      }, 0);
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    }
     if (activeTab !== 'created' && activeTab !== 'joined') return;
 
     let cancelled = false;
@@ -191,9 +241,9 @@ export function ActivityScreenComponent({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [meId, activeTab, loadCreatedEkips, loadJoinedEkips]);
+  }, [meId, activeTab, loadCreatedEkips, loadJoinedEkips, loadMyApplications]);
 
-  const flatListRef = useRef<FlatList<Group | GroupRequest>>(null);
+  const flatListRef = useRef<FlatList<Group | MyEkipApplication>>(null);
   const initialOffset = useMemo(
     () => (initialScrollOffset > 0 ? { x: 0, y: initialScrollOffset } : undefined),
     [initialScrollOffset]
@@ -217,73 +267,176 @@ export function ActivityScreenComponent({
 
   const [showRequests, setShowRequests] = useState(false);
   const [requestsGroupId, setRequestsGroupId] = useState<string | null>(null);
+  const [pendingRequests, setPendingRequests] = useState<GroupRequest[]>([]);
+  const [isLoadingRequests, setIsLoadingRequests] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [membersGroupId, setMembersGroupId] = useState<string | null>(null);
+  const [activeGroupMembers, setActiveGroupMembers] = useState<GroupMember[]>([]);
+  const [isLoadingMembers, setIsLoadingMembers] = useState(false);
 
-  const {
-    groupsById,
-    myRequests,
-    activeMembersByGroup,
-    pendingRequestsByGroup,
-  } = useMemo(() => {
-    const groupsByIdMap = new Map(groups.map((group) => [group.id, group]));
-    const activeMembersMap = new Map<string, GroupMember[]>();
+  const toHostRequest = useCallback(
+    (application: HostEkipApplication, group: Group): GroupRequest => {
+      const profile: Profile = {
+        id: application.applicant_id,
+        username: application.applicant_username,
+        first_name: application.applicant_first_name,
+        last_name: application.applicant_last_name,
+        email: null,
+        phone: null,
+        gender: null,
+        age: null,
+        city: null,
+        job: null,
+        bio: null,
+        avatar_url: application.applicant_avatar_url,
+        banner_url: null,
+        interests: null,
+        personality_type: null,
+        social_links: null,
+        is_premium: false,
+        is_verified: application.applicant_is_face_verified,
+        is_identity_verified: false,
+        level: application.applicant_level,
+        xp: 0,
+        xp_to_next: 100,
+        honor_score: Math.round(application.applicant_public_score * 20),
+        reputation_level: `Level ${application.applicant_level}`,
+        mood: null,
+        created_at: application.created_at,
+      };
+      return {
+        id: application.id,
+        group_id: application.ekip_id,
+        user_id: application.applicant_id,
+        status: 'pending',
+        message: application.intro_note || null,
+        created_at: application.created_at,
+        group,
+        profile,
+      };
+    },
+    []
+  );
 
-    for (const member of members) {
-      if (member.status !== 'active') continue;
-      const groupMembers = activeMembersMap.get(member.group_id);
-      if (groupMembers) groupMembers.push(member);
-      else activeMembersMap.set(member.group_id, [member]);
+  const loadPendingRequests = useCallback(
+    async (group: Group) => {
+      setIsLoadingRequests(true);
+      try {
+        const res = await ekipService.getEkipApplications({
+          ekipId: group.id,
+          statusFilter: EkipApplicationStatus.PENDING_HOST_APPROVAL,
+          pageSize: 50,
+        });
+        setPendingRequests(res.items.map((application) => toHostRequest(application, group)));
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+      } finally {
+        setIsLoadingRequests(false);
+      }
+    },
+    [language, showToast, toHostRequest]
+  );
+
+  const loadMembers = useCallback(async (groupId: string) => {
+    setIsLoadingMembers(true);
+    try {
+      const res = await ekipService.getEkipMembers({ ekipId: groupId, pageSize: 50 });
+      const mapped: GroupMember[] = res.items.map((item) => ({
+        id: item.id,
+        group_id: groupId,
+        user_id: item.user_id,
+        role: item.role === EkipMemberRole.HOST ? 'owner' : 'member',
+        status: 'active',
+        joined_at: item.joined_at,
+        profile: {
+          id: item.user_id,
+          username: item.username,
+          first_name: item.first_name,
+          last_name: item.last_name,
+          email: null,
+          phone: null,
+          gender: null,
+          age: null,
+          city: null,
+          job: null,
+          bio: null,
+          avatar_url: item.avatar_url,
+          banner_url: null,
+          interests: null,
+          personality_type: null,
+          social_links: null,
+          is_premium: false,
+          is_verified: item.is_verified,
+          is_identity_verified: item.is_identity_verified,
+          level: 1,
+          xp: 0,
+          xp_to_next: 100,
+          honor_score: 0,
+          reputation_level: 'Level 1',
+          mood: null,
+          created_at: item.joined_at,
+        },
+      }));
+      setActiveGroupMembers(mapped);
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+      setActiveGroupMembers([]);
+    } finally {
+      setIsLoadingMembers(false);
     }
+  }, [language, showToast]);
 
-    const pendingRequestsMap = new Map<string, GroupRequest[]>();
-    const userRequests: GroupRequest[] = [];
-    for (const request of requests) {
-      if (request.user_id === 'me') userRequests.push(request);
-      if (request.status !== 'pending') continue;
-      const groupRequests = pendingRequestsMap.get(request.group_id);
-      if (groupRequests) groupRequests.push(request);
-      else pendingRequestsMap.set(request.group_id, [request]);
-    }
-
-    return {
-      groupsById: groupsByIdMap,
-      myRequests: userRequests,
-      activeMembersByGroup: activeMembersMap,
-      pendingRequestsByGroup: pendingRequestsMap,
-    };
-  }, [groups, members, requests]);
+  const pendingRequestsByGroup = useMemo(() => {
+    const pendingMap = new Map<string, GroupRequest[]>();
+    if (requestsGroupId) pendingMap.set(requestsGroupId, pendingRequests);
+    return pendingMap;
+  }, [requestsGroupId, pendingRequests]);
 
   const ChevronRight = isRTL ? Icons.ChevronLeft : Icons.ChevronRight;
 
   const handleAccept = useCallback(
-    (reqId: string, profileName: string, groupTitle: string) => {
-      updateRequest(reqId, 'accepted');
-      addNotification({
-        type: 'group_request',
-        title: isRTL ? 'درخواست تایید شد' : 'Request accepted',
-        body: isRTL
-          ? `شما ${profileName} را به ${groupTitle} پذیرفتید.`
-          : `You accepted ${profileName} into ${groupTitle}.`,
-        icon: 'CheckCircle2',
-      });
-      showToast(isRTL ? 'درخواست پذیرفته شد' : 'Request accepted');
+    async (reqId: string, profileName: string, groupTitle: string) => {
+      const target = pendingRequests.find((r) => r.id === reqId);
+      try {
+        await ekipService.approveApplication(reqId);
+        setPendingRequests((prev) => prev.filter((r) => r.id !== reqId));
+        if (target) {
+          setCreatedGroups((prev) =>
+            prev.map((g) => (g.id === target.group_id ? { ...g, member_count: g.member_count + 1 } : g))
+          );
+        }
+        updateRequest(reqId, 'accepted');
+        showToast(isRTL ? 'درخواست پذیرفته شد' : 'Request accepted');
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+      }
     },
-    [addNotification, isRTL, updateRequest, showToast]
+    [pendingRequests, isRTL, language, updateRequest, showToast]
   );
 
   const handleReject = useCallback(
-    (reqId: string) => {
-      updateRequest(reqId, 'rejected');
-      showToast(isRTL ? 'درخواست رد شد' : 'Request rejected');
+    async (reqId: string) => {
+      try {
+        await ekipService.rejectApplication(reqId);
+        setPendingRequests((prev) => prev.filter((r) => r.id !== reqId));
+        updateRequest(reqId, 'rejected');
+        showToast(isRTL ? 'درخواست رد شد' : 'Request rejected');
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+      }
     },
-    [isRTL, updateRequest, showToast]
+    [isRTL, language, updateRequest, showToast]
   );
 
   const openRequests = useCallback((groupId: string) => {
     setRequestsGroupId(groupId);
     setShowRequests(true);
-  }, []);
+    const group = createdGroups.find((g) => g.id === groupId);
+    if (group) {
+      setPendingRequests([]);
+      void loadPendingRequests(group);
+    }
+  }, [createdGroups, loadPendingRequests]);
 
   const closeRequests = useCallback(() => {
     setShowRequests(false);
@@ -292,7 +445,9 @@ export function ActivityScreenComponent({
   const openMembers = useCallback((groupId: string) => {
     setMembersGroupId(groupId);
     setShowMembers(true);
-  }, []);
+    setActiveGroupMembers([]);
+    void loadMembers(groupId);
+  }, [loadMembers]);
 
   const closeMembers = useCallback(() => {
     setShowMembers(false);
@@ -301,18 +456,51 @@ export function ActivityScreenComponent({
   const activeGroupRequests = requestsGroupId
     ? pendingRequestsByGroup.get(requestsGroupId) ?? EMPTY_GROUP_REQUESTS
     : EMPTY_GROUP_REQUESTS;
-  const activeGroupMembers = membersGroupId
-    ? activeMembersByGroup.get(membersGroupId) ?? EMPTY_GROUP_MEMBERS
+  const activeMembers = membersGroupId
+    ? activeGroupMembers.length > 0 ? activeGroupMembers : EMPTY_GROUP_MEMBERS
     : EMPTY_GROUP_MEMBERS;
 
-  const listData = useMemo(
+  // Member counts for the "created" cards come from the backend Ekip details
+  // (approvedMembersCount) and the locally loaded member sheet.
+  const activeMembersByGroup = useMemo(() => {
+    const map = new Map<string, GroupMember[]>();
+    if (membersGroupId) map.set(membersGroupId, activeGroupMembers);
+    return map;
+  }, [membersGroupId, activeGroupMembers]);
+
+  const groupsById = useMemo(() => {
+    const map = new Map<string, Group>();
+    for (const g of [...createdGroups, ...joinedGroups]) map.set(g.id, g);
+    return map;
+  }, [createdGroups, joinedGroups]);
+
+  const handleCancelApplication = useCallback(
+    async (applicationId: string) => {
+      try {
+        await ekipService.cancelEkipApplication(applicationId);
+        setMyApplications((prev) =>
+          prev.map((application) =>
+            application.id === applicationId
+              ? { ...application, status: EkipApplicationStatus.CANCELED }
+              : application
+          )
+        );
+        showToast(isRTL ? 'درخواست عضویت لغو شد' : 'Join request cancelled');
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+      }
+    },
+    [isRTL, language, showToast]
+  );
+
+  const listData = useMemo<(Group | MyEkipApplication)[]>(
     () =>
       activeTab === 'created'
         ? createdGroups
         : activeTab === 'joined'
         ? joinedGroups
-        : myRequests.filter((request) => groupsById.has(request.group_id)),
-    [activeTab, createdGroups, groupsById, joinedGroups, myRequests]
+        : myApplications,
+    [activeTab, createdGroups, joinedGroups, myApplications]
   );
 
   const typeLabels = useMemo<Record<string, string>>(
@@ -333,9 +521,9 @@ export function ActivityScreenComponent({
   );
 
   const renderItem = useCallback(
-    ({ item }: { item: Group | GroupRequest }) => {
+    ({ item }: { item: Group | GroupRequest | MyEkipApplication }) => {
       if (activeTab === 'created' && !('group_id' in item)) {
-        const group = item;
+        const group = item as Group;
         const pendingReqs = pendingRequestsByGroup.get(group.id) ?? EMPTY_GROUP_REQUESTS;
         const groupMembers = activeMembersByGroup.get(group.id) ?? EMPTY_GROUP_MEMBERS;
 
@@ -464,26 +652,28 @@ export function ActivityScreenComponent({
                     {t('common.edit')}
                   </GlassButton>
                 </View>
-                {pendingReqs.length > 0 && (
-                  <View style={{ flex: 1 }}>
-                    <GlassButton
-                      size="sm"
-                      icon="UserPlus"
-                      onPress={() => openRequests(group.id)}
-                      fullWidth
-                    >
-                      {t('activity.requestsPending', { count: pendingReqs.length })}
-                    </GlassButton>
-                  </View>
-                )}
+                <View style={{ flex: 1 }}>
+                  <GlassButton
+                    size="sm"
+                    icon="UserPlus"
+                    onPress={() => openRequests(group.id)}
+                    fullWidth
+                  >
+                    {pendingReqs.length > 0
+                      ? t('activity.requestsPending', { count: pendingReqs.length })
+                      : isRTL
+                      ? 'درخواست‌های عضویت'
+                      : 'Join requests'}
+                  </GlassButton>
+                </View>
               </View>
             </View>
           </GlassCard>
         );
       }
 
-      if (activeTab === 'joined' && !('group_id' in item)) {
-        const group = item;
+      if (activeTab === 'joined' && !('ekip_id' in item)) {
+        const group = item as Group;
         return (
           <TouchableOpacity activeOpacity={0.82} onPress={() => onOpenGroup(group)}>
             <GlassCard
@@ -536,27 +726,91 @@ export function ActivityScreenComponent({
         );
       }
 
-      if (activeTab === 'requested' && 'group_id' in item) {
-        const group = groupsById.get(item.group_id);
-        if (!group) return null;
+      if (activeTab === 'requested') {
+        const application = item as MyEkipApplication;
         const statusConfig: Record<
-          string,
+          number,
           { icon: IconName; color: 'blue' | 'green' | 'pink'; label: string }
         > = {
-          pending: { icon: 'Clock', color: 'blue', label: t('activity.pendingBadge') },
-          accepted: { icon: 'CheckCircle2', color: 'green', label: t('activity.acceptedBadge') },
-          rejected: { icon: 'XCircle', color: 'pink', label: t('activity.rejectedBadge') },
+          [EkipApplicationStatus.PENDING_HOST_APPROVAL]: {
+            icon: 'Clock',
+            color: 'blue',
+            label: t('activity.pendingBadge'),
+          },
+          [EkipApplicationStatus.WAITLISTED]: {
+            icon: 'Clock',
+            color: 'blue',
+            label: t('activity.pendingBadge'),
+          },
+          [EkipApplicationStatus.APPROVED]: {
+            icon: 'CheckCircle2',
+            color: 'green',
+            label: t('activity.acceptedBadge'),
+          },
+          [EkipApplicationStatus.REJECTED]: {
+            icon: 'XCircle',
+            color: 'pink',
+            label: t('activity.rejectedBadge'),
+          },
+          [EkipApplicationStatus.CANCELED]: {
+            icon: 'XCircle',
+            color: 'pink',
+            label: isRTL ? 'لغو شده' : 'Canceled',
+          },
         };
-        const status = statusConfig[item.status] ?? statusConfig.pending;
+        const status = statusConfig[application.status] ?? statusConfig[EkipApplicationStatus.PENDING_HOST_APPROVAL];
+        const canCancel =
+          application.status === EkipApplicationStatus.PENDING_HOST_APPROVAL ||
+          application.status === EkipApplicationStatus.WAITLISTED;
+        const eventDate = application.ekip_event_date ? new Date(application.ekip_event_date) : null;
         return (
-          <TouchableOpacity activeOpacity={0.82} onPress={() => onOpenGroup(group)}>
+          <TouchableOpacity
+            activeOpacity={0.82}
+            onPress={() => {
+              const group = groupsById.get(application.ekip_id);
+              if (group) {
+                onOpenGroup(group);
+              } else {
+                onOpenGroup({
+                  id: application.ekip_id,
+                  owner_id: '',
+                  title: application.ekip_title,
+                  description: '',
+                  category: 'entertainment',
+                  group_type: 'group',
+                  min_members: 2,
+                  max_members: null,
+                  city: application.ekip_location_name,
+                  location_name: application.ekip_location_name || null,
+                  latitude: null,
+                  longitude: null,
+                  tags: null,
+                  age_min: null,
+                  age_max: null,
+                  required_level: null,
+                  required_honor: null,
+                  gender_preference: null,
+                  avg_cost: null,
+                  cover_url: application.ekip_cover_url,
+                  premium_only: false,
+                  visibility: 'public',
+                  auto_accept: false,
+                  is_repeating: false,
+                  event_date: application.ekip_event_date,
+                  views: 0,
+                  member_count: 0,
+                  created_at: application.created_at,
+                });
+              }
+            }}
+          >
             <GlassCard
               variant="thin"
               style={[styles.joinedCard, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
             >
-              {group.cover_url ? (
+              {application.ekip_cover_url ? (
                 <Image
-                  source={{ uri: group.cover_url }}
+                  source={{ uri: application.ekip_cover_url }}
                   style={styles.thumbImage}
                   contentFit="cover"
                   cachePolicy="memory-disk"
@@ -573,7 +827,7 @@ export function ActivityScreenComponent({
                   ]}
                   numberOfLines={1}
                 >
-                  {group.title}
+                  {application.ekip_title}
                 </Text>
                 <Text
                   style={[
@@ -581,14 +835,25 @@ export function ActivityScreenComponent({
                     { color: colors.textTertiary, textAlign: isRTL ? 'right' : 'left' },
                   ]}
                 >
-                  {new Date(group.event_date).toLocaleDateString(isRTL ? 'fa-IR' : 'en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                  })}
+                  {eventDate
+                    ? eventDate.toLocaleDateString(isRTL ? 'fa-IR' : 'en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                      })
+                    : application.ekip_location_name}
                 </Text>
                 <GlassBadgeIcon icon={status.icon} label={status.label} color={status.color} solid />
               </View>
-              <ChevronRight size={18} color={colors.textTertiary} />
+              {canCancel && (
+                <GlassButton
+                  size="sm"
+                  variant="danger"
+                  onPress={() => void handleCancelApplication(application.id)}
+                >
+                  {isRTL ? 'لغو' : 'Cancel'}
+                </GlassButton>
+              )}
+              {!canCancel && <ChevronRight size={18} color={colors.textTertiary} />}
             </GlassCard>
           </TouchableOpacity>
         );
@@ -607,6 +872,7 @@ export function ActivityScreenComponent({
       openMembers,
       openRequests,
       pendingRequestsByGroup,
+      handleCancelApplication,
       t,
       typeLabels,
     ]
@@ -617,28 +883,37 @@ export function ActivityScreenComponent({
       ? isLoadingCreated
       : activeTab === 'joined'
       ? isLoadingJoined
-      : false;
+      : isLoadingMyApplications;
 
   const isLoadingMoreActiveTab =
     activeTab === 'created'
       ? isLoadingMoreCreated
       : activeTab === 'joined'
       ? isLoadingMoreJoined
-      : false;
+      : isLoadingMoreMyApplications;
 
   const handleRefreshActiveTab = useCallback(() => {
     if (activeTab === 'created') {
       void loadCreatedEkips();
     } else if (activeTab === 'joined') {
       void loadJoinedEkips();
+    } else if (activeTab === 'requested') {
+      void loadMyApplications();
     }
-  }, [activeTab, loadCreatedEkips, loadJoinedEkips]);
+  }, [activeTab, loadCreatedEkips, loadJoinedEkips, loadMyApplications]);
 
   const handleLoadMoreActiveTab = useCallback(() => {
     if (activeTab === 'created' && createdHasMore && !isLoadingCreated && !isLoadingMoreCreated) {
       void loadCreatedEkips(createdCursor);
     } else if (activeTab === 'joined' && joinedHasMore && !isLoadingJoined && !isLoadingMoreJoined) {
       void loadJoinedEkips(joinedCursor);
+    } else if (
+      activeTab === 'requested' &&
+      myApplicationsHasMore &&
+      !isLoadingMyApplications &&
+      !isLoadingMoreMyApplications
+    ) {
+      void loadMyApplications(myApplicationsCursor);
     }
   }, [
     activeTab,
@@ -652,6 +927,11 @@ export function ActivityScreenComponent({
     isLoadingMoreJoined,
     loadJoinedEkips,
     joinedCursor,
+    myApplicationsHasMore,
+    isLoadingMyApplications,
+    isLoadingMoreMyApplications,
+    loadMyApplications,
+    myApplicationsCursor,
   ]);
 
   const emptyList = useMemo(
@@ -705,13 +985,13 @@ export function ActivityScreenComponent({
 
   return (
     <View style={styles.container}>
-      <FlatList<Group | GroupRequest>
+      <FlatList<Group | MyEkipApplication>
         ref={flatListRef}
         contentOffset={initialOffset}
         onScroll={handleScroll}
         scrollEventThrottle={16}
         refreshing={isLoadingActiveTab}
-        onRefresh={activeTab === 'created' || activeTab === 'joined' ? handleRefreshActiveTab : undefined}
+        onRefresh={handleRefreshActiveTab}
         onEndReached={handleLoadMoreActiveTab}
         onEndReachedThreshold={0.4}
         ListFooterComponent={listFooter}
@@ -733,6 +1013,7 @@ export function ActivityScreenComponent({
         open={showRequests}
         onClose={closeRequests}
         requests={activeGroupRequests}
+        isLoading={isLoadingRequests}
         onAccept={handleAccept}
         onReject={handleReject}
         onOpenProfile={onOpenProfile}
@@ -742,7 +1023,8 @@ export function ActivityScreenComponent({
       <MembersSheet
         open={showMembers}
         onClose={closeMembers}
-        members={activeGroupMembers}
+        members={activeMembers}
+        isLoading={isLoadingMembers}
         onOpenProfile={onOpenProfile}
       />
     </View>

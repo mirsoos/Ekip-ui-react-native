@@ -21,6 +21,7 @@ export interface ToastOptions {
   type?: ToastType;
   duration?: number;
   icon?: IconName;
+  onPress?: () => void;
 }
 
 interface ToastState {
@@ -28,6 +29,7 @@ interface ToastState {
   message: string;
   type: ToastType;
   icon?: IconName;
+  onPress?: () => void;
 }
 
 interface ToastContextValue {
@@ -108,6 +110,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         message,
         type,
         icon,
+        onPress: opts.onPress,
       });
 
       anim.stopAnimation();
@@ -181,7 +184,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           >
             <TouchableOpacity
               activeOpacity={0.9}
-              onPress={hideToast}
+              onPress={() => {
+                const onPress = currentToast.onPress;
+                hideToast();
+                onPress?.();
+              }}
               style={[
                 styles.toastPill,
                 {

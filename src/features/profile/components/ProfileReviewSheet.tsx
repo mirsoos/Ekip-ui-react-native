@@ -8,18 +8,23 @@ import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { parseGrpcError } from '@/src/services/grpc';
 import { profileService } from '../services/profileService';
+import type { Group } from '@/src/types/database';
 
 export function ProfileReviewSheet({
   open,
   targetUserId,
+  ekips,
+  isLoadingEkips,
   onClose,
 }: {
   open: boolean;
   targetUserId: string;
+  ekips: Group[];
+  isLoadingEkips: boolean;
   onClose: () => void;
 }) {
   const { colors } = useTheme();
-  const { isRTL, language } = useI18n();
+  const { isRTL, language, t } = useI18n();
   const { showToast } = useToast();
 
   const [score, setScore] = useState(5);
@@ -84,13 +89,35 @@ export function ProfileReviewSheet({
           })}
         </View>
 
-        <GlassInput
-          icon="Layers"
-          placeholder={isRTL ? 'شناسه اکیپ مشترک (UUID)' : 'Shared Ekip ID (UUID)'}
-          value={ekipId}
-          onChangeText={setEkipId}
-          autoCapitalize="none"
-        />
+        <Text style={[styles.label, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
+          {t('profileReview.sharedEkip')}
+        </Text>
+        {isLoadingEkips ? (
+          <ActivityIndicator size="small" color={colors.brandPink} />
+        ) : ekips.length ? (
+          <View style={styles.ekipOptions}>
+            {ekips.map((ekip) => {
+              const selected = ekip.id === ekipId;
+              return (
+                <TouchableOpacity
+                  key={ekip.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => setEkipId(ekip.id)}
+                  style={[styles.ekipOption, { borderColor: selected ? colors.brandPink : colors.glassBorder }]}
+                >
+                  <Text style={{ color: colors.textPrimary, textAlign: isRTL ? 'right' : 'left' }}>
+                    {ekip.title}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        ) : (
+          <Text style={[styles.emptyText, { color: colors.textTertiary, textAlign: isRTL ? 'right' : 'left' }]}>
+            {t('profileReview.noSharedEkip')}
+          </Text>
+        )}
 
         <GlassInput
           placeholder={isRTL ? 'نظر شما (اختیاری)...' : 'Comment (optional)...'}
@@ -131,6 +158,18 @@ const styles = StyleSheet.create({
   starsRow: {
     gap: 8,
     justifyContent: 'center',
+  },
+  ekipOptions: {
+    gap: 8,
+  },
+  ekipOption: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  emptyText: {
+    fontSize: 12,
   },
   starBtn: {
     width: 44,

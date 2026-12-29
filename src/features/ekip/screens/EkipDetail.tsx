@@ -28,7 +28,16 @@ import { EkipShareSheet } from '../components/EkipShareSheet';
 import { useTheme, colors as themeColors, spacing, radii, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
-import type { Group } from '@/src/types/database';
+import { useAuthStore } from '@/src/store/authStore';
+import { parseGrpcError } from '@/src/services/grpc';
+import {
+  EkipApplicationStatus,
+  EkipCompositionCode,
+  EkipMemberRole,
+  ekipService,
+  type EkipMemberItem,
+} from '../services/ekipService';
+import type { Group, GroupMember } from '@/src/types/database';
 
 const categoryIcons: Record<string, IconName> = {
   entertainment: 'PartyPopper',
@@ -60,10 +69,11 @@ export const EkipDetail = React.memo(
     },
     ref
   ) {
-  const { me, members, requests, addRequest, updateRequest, addNotification } = useAppData();
+  const { addRequest, updateRequest } = useAppData();
+  const me = useAuthStore((s) => s.me);
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { t, isRTL } = useI18n();
+  const { t, isRTL, language } = useI18n();
   const { showToast } = useToast();
 
   const scrollRef = useRef<any>(null);
@@ -92,6 +102,45 @@ export const EkipDetail = React.memo(
   const [joinMessage, setJoinMessage] = useState('');
   const [showShare, setShowShare] = useState(false);
   const [showCancel, setShowCancel] = useState(false);
+  const [membersItems, setMembersItems] = useState<EkipMemberItem[]>([]);
+  const [canViewMembers, setCanViewMembers] = useState(true);
+  const [membersCount, setMembersCount] = useState(group.member_count);
+  const [myApplicationId, setMyApplicationId] = useState<string | null>(null);
+  const [myApplicationStatus, setMyApplicationStatus] = useState<number | null>(null);
+
+  useEffect(() => {
+    setMembersCount(group.member_count);
+  }, [group.member_count]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await ekipService.getEkipMembers({ ekipId: group.id, pageSize: 50 });
+        if (cancelled) return;
+        setMembersItems(res.items);
+        setCanViewMembers(res.canViewMembers);
+        setMembersCount(res.approvedMembersCount);
+      } catch {
+        // Keep the detail-level count when member lookup fails.
+      }
+
+      try {
+        const myApps = await ekipService.getMyEkipApplications({ pageSize: 50 });
+        if (cancelled) return;
+        const mine = myApps.items
+          .filter((item) => item.ekip_id === group.id)
+          .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+        setMyApplicationId(mine?.id ?? null);
+        setMyApplicationStatus(mine?.status ?? null);
+      } catch {
+        // No application status available yet.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [group.id]);
 
   // پشتیبانی از دکمه Back فیزیکی اندروید
   useEffect(() => {
@@ -116,14 +165,52 @@ export const EkipDetail = React.memo(
 
   const CatIcon = (Icons as Record<string, typeof Icons.Sparkles>)[categoryIcons[group.category] ?? 'PartyPopper'] ?? Icons.PartyPopper;
 
-  const groupMembers = useMemo(
-    () => members.filter((m) => m.group_id === group.id && m.status === 'active'),
-    [members, group.id]
-  );
+  const groupMembers = useMemo<GroupMember[]>(() => {
+    if (!canViewMembers) return [];
+    return membersItems.map((item) => ({
+      id: item.id,
+      group_id: group.id,
+      user_id: item.user_id,
+      role: item.role === EkipMemberRole.HOST ? 'owner' : 'member',
+      status: 'active',
+      joined_at: item.joined_at,
+      profile: {
+        id: item.user_id,
+        username: item.username,
+        first_name: item.first_name,
+        last_name: item.last_name,
+        email: null,
+        phone: null,
+        gender: null,
+        age: null,
+        city: null,
+        job: null,
+        bio: null,
+        avatar_url: item.avatar_url,
+        banner_url: null,
+        interests: null,
+        personality_type: null,
+        social_links: null,
+        is_premium: false,
+        is_verified: item.is_verified,
+        is_identity_verified: item.is_identity_verified,
+        level: 1,
+        xp: 0,
+        xp_to_next: 100,
+        honor_score: 0,
+        reputation_level: 'Level 1',
+        mood: null,
+        created_at: '',
+      },
+    }));
+  }, [membersItems, canViewMembers, group.id]);
 
-  const myRequest = useMemo(
-    () => requests.find((r) => r.group_id === group.id && r.user_id === 'me'),
-    [requests, group.id]
+  const isMember = useMemo(
+    () =>
+      group.owner_id === me.id ||
+      membersItems.some((item) => item.user_id === me.id) ||
+      myApplicationStatus === EkipApplicationStatus.APPROVED,
+    [group.owner_id, membersItems, me.id, myApplicationStatus]
   );
 
   // Eligibility check
@@ -139,50 +226,85 @@ export const EkipDetail = React.memo(
   const premiumOk = !group.premium_only || me.is_premium;
   const eligible = levelOk && honorOk && ageOk && genderOk && premiumOk;
 
-  const handleJoin = useCallback(() => {
-    if (group.auto_accept) {
-      addRequest({
-        id: `r-${Date.now()}`,
-        group_id: group.id,
-        user_id: 'me',
-        status: 'accepted',
-        message: joinMessage || null,
-        created_at: new Date().toISOString(),
-        group,
-        profile: me,
-      });
-      addNotification({
-        type: 'group_request',
-        title: isRTL ? 'پیوستن به اکیپ' : 'Ekip Joined',
-        body: isRTL
-          ? `شما عضو اکیپ «${group.title}» شدید!`
-          : `You joined ${group.title}!`,
-        icon: 'Users',
-      });
-      showToast(isRTL ? 'عضویت در اکیپ با موفقیت انجام شد!' : 'Joined Ekip successfully!');
-    } else {
-      addRequest({
-        id: `r-${Date.now()}`,
-        group_id: group.id,
-        user_id: 'me',
-        status: 'pending',
-        message: joinMessage || null,
-        created_at: new Date().toISOString(),
-        group,
-        profile: me,
-      });
-      showToast(isRTL ? 'درخواست عضویت برای میزبان اکیپ ارسال شد' : 'Join request sent to the host');
-    }
-    setShowJoinSheet(false);
-  }, [group, joinMessage, me, isRTL, addRequest, addNotification, showToast]);
+  const [isSubmittingJoin, setIsSubmittingJoin] = useState(false);
 
-  const handleCancelRequest = useCallback(() => {
-    if (myRequest) {
-      updateRequest(myRequest.id, 'rejected');
+  const handleJoin = useCallback(async () => {
+    if (isSubmittingJoin) return;
+    const introNote = joinMessage.trim();
+    if (introNote.length < 5) {
+      showToast(
+        isRTL
+          ? 'لطفاً یک پیام معرفی کوتاه (حداقل ۵ حرف) بنویسید'
+          : 'Please write a short intro message (at least 5 characters)',
+        'error'
+      );
+      return;
+    }
+    setIsSubmittingJoin(true);
+    try {
+      const joinType =
+        group.group_type === 'solo'
+          ? EkipCompositionCode.SOLO
+          : group.group_type === 'couple'
+          ? EkipCompositionCode.COUPLE
+          : EkipCompositionCode.GROUP;
+      const applicationId = await ekipService.applyToEkip({
+        ekipId: group.id,
+        joinType,
+        introNote,
+      });
+      setMyApplicationId(applicationId);
+      setMyApplicationStatus(
+        group.auto_accept ? EkipApplicationStatus.APPROVED : EkipApplicationStatus.PENDING_HOST_APPROVAL
+      );
+      addRequest({
+        id: applicationId,
+        group_id: group.id,
+        user_id: me.id,
+        status: group.auto_accept ? 'accepted' : 'pending',
+        message: introNote,
+        created_at: new Date().toISOString(),
+        group,
+        profile: me,
+      });
+      showToast(
+        group.auto_accept
+          ? isRTL
+            ? 'عضویت در اکیپ با موفقیت انجام شد!'
+            : 'Joined Ekip successfully!'
+          : isRTL
+          ? 'درخواست عضویت برای میزبان اکیپ ارسال شد'
+          : 'Join request sent to the host'
+      );
+      setShowJoinSheet(false);
+      setJoinMessage('');
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    } finally {
+      setIsSubmittingJoin(false);
+    }
+  }, [group, joinMessage, me, isRTL, language, addRequest, showToast, isSubmittingJoin]);
+
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  const handleCancelRequest = useCallback(async () => {
+    if (!myApplicationId || isCancelling) {
+      setShowCancel(false);
+      return;
+    }
+    setIsCancelling(true);
+    try {
+      await ekipService.cancelEkipApplication(myApplicationId);
+      updateRequest(myApplicationId, 'cancelled');
+      setMyApplicationStatus(EkipApplicationStatus.CANCELED);
       showToast(isRTL ? 'درخواست عضویت لغو شد' : 'Join request cancelled');
       setShowCancel(false);
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    } finally {
+      setIsCancelling(false);
     }
-  }, [myRequest, updateRequest, isRTL, showToast]);
+  }, [myApplicationId, isCancelling, isRTL, language, showToast, updateRequest]);
 
   const handleOpenHostProfile = useCallback(() => {
     if (group.owner) {
@@ -305,8 +427,9 @@ export const EkipDetail = React.memo(
           <View style={{ marginTop: spacing.xxs }}>
             <EkipMembersSection
               members={groupMembers}
-              memberCount={group.member_count}
+              memberCount={membersCount}
               maxMembers={group.max_members}
+              canViewMembers={canViewMembers}
               onOpenProfile={onOpenProfile}
             />
           </View>
@@ -320,6 +443,8 @@ export const EkipDetail = React.memo(
         onOpenChat={onOpenChat}
         onOpenJoinSheet={() => setShowJoinSheet(true)}
         onCancelRequest={() => setShowCancel(true)}
+        myApplicationStatus={myApplicationStatus}
+        isMember={isMember}
       />
 
       {/* Join Sheet */}
@@ -363,7 +488,7 @@ export const EkipDetail = React.memo(
               ? 'آیا مطمئن هستید که می‌خواهید درخواست عضویت خود در این اکیپ را لغو کنید؟'
               : 'Are you sure you want to cancel your deployment request for this operation?'}
           </Text>
-          <GlassButton variant="danger" fullWidth onPress={handleCancelRequest}>
+          <GlassButton variant="danger" fullWidth onPress={handleCancelRequest} disabled={isCancelling}>
             {isRTL ? 'لغو درخواست' : 'Revoke Request'}
           </GlassButton>
           <GlassButton variant="secondary" fullWidth onPress={() => setShowCancel(false)}>

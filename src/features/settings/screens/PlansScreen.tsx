@@ -1,7 +1,15 @@
 // --- START OF FILE PlansScreen.tsx ---
 
-import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, BackHandler } from 'react-native';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  BackHandler,
+  ActivityIndicator,
+  Linking,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassCard, GlassButton } from '@/src/components/glass';
 import { getIcon } from '@/src/lib/icons';
@@ -9,6 +17,13 @@ import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import {
+  billingService,
+  PaymentGateway,
+  type MySubscription,
+  type SubscriptionPlan,
+} from '../services/billingService';
 
 interface PlansScreenProps {
   onBack: () => void;
@@ -18,11 +33,60 @@ const Crown = getIcon('Crown');
 const Check = getIcon('Check');
 const Sparkles = getIcon('Sparkles');
 
+function buildPerks(plan: SubscriptionPlan, isRTL: boolean): string[] {
+  const perks: string[] = [];
+  const e = plan.entitlements;
+  if (e) {
+    if (e.max_active_ekips > 0) {
+      perks.push(
+        isRTL
+          ? `حداکثر ${e.max_active_ekips} اکیپ فعال هم‌زمان`
+          : `Up to ${e.max_active_ekips} active Ekips`
+      );
+    }
+    if (e.daily_ai_messages_quota > 0) {
+      perks.push(
+        isRTL
+          ? `${e.daily_ai_messages_quota} پیام روزانه دستیار هوشمند`
+          : `${e.daily_ai_messages_quota} AI assistant messages per day`
+      );
+    }
+    if (e.can_create_recurring_ekips) {
+      perks.push(isRTL ? 'ساخت اکیپ‌های تکرارشونده' : 'Recurring Ekip creation');
+    }
+    if (e.can_create_business_ekips) {
+      perks.push(isRTL ? 'ساخت اکیپ‌های کاری و تجاری' : 'Business Ekip creation');
+    }
+    for (const value of Object.values(e.custom_perks ?? {})) {
+      if (value) perks.push(value);
+    }
+  }
+  return perks;
+}
+
+function formatPrice(plan: SubscriptionPlan, isRTL: boolean): string {
+  if (plan.price_amount <= 0) return isRTL ? 'رایگان' : 'Free';
+  const amount = isRTL
+    ? plan.price_amount.toLocaleString('fa-IR')
+    : plan.price_amount.toLocaleString('en-US');
+  return `${amount} ${plan.price_currency || ''}`.trim();
+}
+
+function formatPeriod(plan: SubscriptionPlan, isRTL: boolean): string {
+  if (plan.duration_days <= 0) return isRTL ? 'همیشگی' : 'forever';
+  return isRTL ? `${plan.duration_days} روز` : `${plan.duration_days} days`;
+}
+
 export function PlansScreenComponent({ onBack }: PlansScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { isRTL } = useI18n();
+  const { isRTL, language } = useI18n();
   const { showToast } = useToast();
+
+  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+  const [subscription, setSubscription] = useState<MySubscription | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [purchasingPlanId, setPurchasingPlanId] = useState<string | null>(null);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -34,107 +98,73 @@ export function PlansScreenComponent({ onBack }: PlansScreenProps) {
     };
   }, [onBack]);
 
-  const plans = isRTL
-    ? [
-        {
-          id: 'free',
-          name: 'کاربر عادی',
-          price: 'رایگان',
-          period: 'همیشگی',
-          description: 'دسترسی استاندارد به دورهمی‌های عمومی و کشف اکیپ‌های اطراف',
-          current: true,
-          perks: [
-            'عضویت در حداکثر ۵ اکیپ همزمان',
-            'گفتگوی مستقیم با دوستان و اعضای اکیپ',
-            'جستجوی دورهمی‌های اطراف تا شعاع ۱۵ کیلومتر',
-            'شخصی‌سازی پایه پروفایل و علایق',
-          ],
-          color: colors.brandBlue,
-        },
-        {
-          id: 'pro',
-          name: 'عضو طلایی (Ekip Pro)',
-          price: '۶۹,۰۰۰ ت',
-          period: 'ماهانه',
-          description: 'امکانات ویژه برای میزبانان فعال، برگزارکنندگان ایونت و تفریحات',
-          current: false,
-          recommended: true,
-          perks: [
-            'ساخت و میزبانی نامحدود اکیپ‌ها و دورهمی‌ها',
-            'پین شدن و اولویت نمایش در صفحه کاوش',
-            'نشان طلایی در پروفایل و کنار نام در چت',
-            'پوسته‌های شیشه‌ای اختصاصی چت و نشان‌های خاص',
-            'دسترسی کامل به دستیار هوشمند برنامه‌ریزی',
-          ],
-          color: colors.brandPink,
-        },
-        {
-          id: 'elite',
-          name: 'میزبان ویژه (Ekip VIP)',
-          price: '۱۴۹,۰۰۰ ت',
-          period: 'ماهانه',
-          description: 'بالاترین سطح دسترسی برای برگزارکنندگان رویدادهای بزرگ و کافه‌ها',
-          current: false,
-          perks: [
-            'تمامی امکانات سطح عضو طلایی',
-            'تیک رسمی تایید هویت و اصالت حساب',
-            'محدوده جستجوی نامحدود در تمام شهرهای کشور',
-            'تخفیف‌های اختصاصی کافه‌ها و بوردگیم‌های همکار',
-            'پشتیبانی اختصاصی و اولویت در پیشنهادات هفتگی',
-          ],
-          color: colors.brandAmber,
-        },
-      ]
-    : [
-        {
-          id: 'free',
-          name: 'Standard',
-          price: '$0',
-          period: 'forever',
-          description: 'Standard access to public hangouts and nearby discovery',
-          current: true,
-          perks: [
-            'Join up to 5 concurrent Ekips',
-            'Direct messaging with friends & members',
-            'Discovery range up to 15km',
-            'Basic profile & interests setup',
-          ],
-          color: colors.brandBlue,
-        },
-        {
-          id: 'pro',
-          name: 'Ekip Pro',
-          price: '$4.99',
-          period: 'month',
-          description: 'Advanced perks for community hosts and active event planners',
-          current: false,
-          recommended: true,
-          perks: [
-            'Unlimited active Ekip hosting',
-            'Priority placement on Discover feed',
-            'Golden badge on profile & chats',
-            'Custom glass themes and exclusive stickers',
-            'Unlimited AI Assistant hangout planner',
-          ],
-          color: colors.brandPink,
-        },
-        {
-          id: 'elite',
-          name: 'Ekip VIP',
-          price: '$9.99',
-          period: 'month',
-          description: 'Top tier for premier organizers, communities & cafes',
-          current: false,
-          perks: [
-            'All Ekip Pro features included',
-            'Official verified blue checkmark',
-            'Nationwide discovery without radius limits',
-            'Exclusive cafe partner discounts',
-            'VIP priority support line',
-          ],
-          color: colors.brandAmber,
-        },
-      ];
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setIsLoading(true);
+      try {
+        const [planList, mySub] = await Promise.all([
+          billingService.getSubscriptionPlans(),
+          billingService.getMySubscription().catch(() => null),
+        ]);
+        if (cancelled) return;
+        setPlans(planList);
+        setSubscription(mySub);
+      } catch (err) {
+        if (!cancelled) showToast(parseGrpcError(err, language).message, 'error');
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [language, showToast]);
+
+  const planColors = useMemo(
+    () => [colors.brandBlue, colors.brandPink, colors.brandAmber],
+    [colors.brandBlue, colors.brandPink, colors.brandAmber]
+  );
+
+  const currentPlanId =
+    subscription?.has_subscription && subscription.is_active ? subscription.plan_id : undefined;
+  const recommendedPlanId = useMemo(() => {
+    if (plans.length === 0) return undefined;
+    const paid = plans.filter((p) => p.price_amount > 0);
+    return (paid[0] ?? plans[Math.min(1, plans.length - 1)])?.plan_id;
+  }, [plans]);
+
+  const handlePurchase = useCallback(
+    async (plan: SubscriptionPlan) => {
+      if (purchasingPlanId) return;
+      setPurchasingPlanId(plan.plan_id);
+      try {
+        const res = await billingService.initiateSubscriptionPayment({
+          planId: plan.plan_id,
+          gateway: PaymentGateway.ZARINPAL,
+        });
+        if (res.paymentUrl) {
+          try {
+            await Linking.openURL(res.paymentUrl);
+          } catch {
+            // If the URL can't be opened, still show a success state below.
+          }
+          showToast(isRTL ? 'درگاه پرداخت باز شد' : 'Payment gateway opened');
+        } else {
+          showToast(
+            isRTL
+              ? 'پرداخت با موفقیت آغاز شد؛ در انتظار تایید'
+              : 'Payment initiated; awaiting verification'
+          );
+        }
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+      } finally {
+        setPurchasingPlanId(null);
+      }
+    },
+    [purchasingPlanId, isRTL, language, showToast]
+  );
 
   const rowDir = isRTL ? ('row-reverse' as const) : ('row' as const);
   const textAlign = isRTL ? ('right' as const) : ('left' as const);
@@ -165,101 +195,129 @@ export function PlansScreenComponent({ onBack }: PlansScreenProps) {
               ? 'با پلن‌های ویژه اکیپ، دورهمی‌های پرطرفدارتری بسازید و از امکانات اختصاصی لذت ببرید.'
               : 'Unlock premium perks, host unlimited hangouts, and stand out in your city.'}
           </Text>
+          {subscription?.has_subscription && subscription.is_active && (
+            <Text style={[styles.subtitle, { color: colors.brandGreen, marginTop: spacing.sm }]}>
+              {isRTL
+                ? `اشتراک فعلی: ${subscription.plan_title ?? subscription.plan_code ?? ''}`
+                : `Current plan: ${subscription.plan_title ?? subscription.plan_code ?? ''}`}
+              {subscription.expires_at
+                ? isRTL
+                  ? ` · انقضا: ${new Date(subscription.expires_at).toLocaleDateString('fa-IR')}`
+                  : ` · expires ${new Date(subscription.expires_at).toLocaleDateString('en-US')}`
+                : ''}
+            </Text>
+          )}
         </View>
 
         {/* Plans List */}
         <View style={styles.plansList}>
-          {plans.map((p) => (
-            <GlassCard
-              key={p.id}
-              glow={p.recommended}
-              style={[
-                styles.planCard,
-                p.recommended && [styles.recommendedCard, { borderColor: colors.glassBorderActive }],
-              ]}
-            >
-              {p.recommended && (
-                <View
+          {isLoading ? (
+            <View style={{ paddingVertical: spacing.xxxl, alignItems: 'center' }}>
+              <ActivityIndicator size="small" color={colors.brandPink} />
+            </View>
+          ) : plans.length === 0 ? (
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              {isRTL ? 'هیچ پلنی در دسترس نیست.' : 'No plans are available right now.'}
+            </Text>
+          ) : (
+            plans.map((plan, idx) => {
+              const isCurrent = plan.plan_id === currentPlanId;
+              const isRecommended = plan.plan_id === recommendedPlanId && !isCurrent;
+              const color = planColors[idx % planColors.length];
+              const perks = buildPerks(plan, isRTL);
+
+              return (
+                <GlassCard
+                  key={plan.plan_id}
+                  glow={isRecommended}
                   style={[
-                    styles.recommendedBadge,
-                    { backgroundColor: colors.brandPink },
-                    isRTL ? { left: 14 } : { right: 14 },
-                    { flexDirection: rowDir },
+                    styles.planCard,
+                    isRecommended && [styles.recommendedCard, { borderColor: colors.glassBorderActive }],
                   ]}
                 >
-                  <Sparkles size={12} color={colors.white} strokeWidth={2.5} />
-                  <Text style={[styles.recommendedBadgeText, { color: colors.white }]}>
-                    {isRTL ? 'پیشنهاد ویژه' : 'POPULAR'}
-                  </Text>
-                </View>
-              )}
-
-              <View style={[styles.planHeader, p.recommended && { marginTop: spacing.lg }]}>
-                <View>
-                  <Text style={[styles.planName, { color: colors.textPrimary, textAlign }]}>
-                    {p.name}
-                  </Text>
-                  <Text style={[styles.planDesc, { color: colors.textSecondary, textAlign }]}>
-                    {p.description}
-                  </Text>
-                </View>
-                <View style={[styles.priceContainer, { flexDirection: rowDir }]}>
-                  <Text style={[styles.priceText, { color: p.color }]}>
-                    {p.price}
-                  </Text>
-                  <Text style={[styles.periodText, { color: colors.textTertiary }]}>
-                    / {p.period}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={[styles.divider, { backgroundColor: colors.divider }]} />
-
-              {/* Perks */}
-              <View style={styles.perksList}>
-                {p.perks.map((perk, idx) => (
-                  <View key={idx} style={[styles.perkItem, { flexDirection: rowDir }]}>
-                    <View style={[styles.checkCircle, { backgroundColor: `${p.color}20` }]}>
-                      <Check size={12} color={p.color} strokeWidth={3} />
+                  {isRecommended && (
+                    <View
+                      style={[
+                        styles.recommendedBadge,
+                        { backgroundColor: colors.brandPink },
+                        isRTL ? { left: 14 } : { right: 14 },
+                        { flexDirection: rowDir },
+                      ]}
+                    >
+                      <Sparkles size={12} color={colors.white} strokeWidth={2.5} />
+                      <Text style={[styles.recommendedBadgeText, { color: colors.white }]}>
+                        {isRTL ? 'پیشنهاد ویژه' : 'POPULAR'}
+                      </Text>
                     </View>
-                    <Text style={[styles.perkText, { color: colors.textPrimary, textAlign }]}>
-                      {perk}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+                  )}
 
-              <View style={styles.actionContainer}>
-                <GlassButton
-                  variant={p.current ? 'secondary' : p.recommended ? 'primary' : 'secondary'}
-                  fullWidth
-                  onPress={() => {
-                    if (p.current) {
-                      showToast(
-                        isRTL
-                          ? 'این پلن در حال حاضر برای شما فعال است'
-                          : 'You are currently on this tier'
-                      );
-                    } else {
-                      showToast(
-                        isRTL
-                          ? `درخواست ارتقا به ${p.name} ثبت شد`
-                          : `Upgrade requested for ${p.name}`
-                      );
-                    }
-                  }}
-                >
-                  {p.current
-                    ? isRTL
-                      ? 'پلن فعلی شما'
-                      : 'Current Tier'
-                    : isRTL
-                    ? `انتخاب ${p.name}`
-                    : `Select ${p.name}`}
-                </GlassButton>
-              </View>
-            </GlassCard>
-          ))}
+                  <View style={[styles.planHeader, isRecommended && { marginTop: spacing.lg }]}>
+                    <View>
+                      <Text style={[styles.planName, { color: colors.textPrimary, textAlign }]}>
+                        {plan.title || plan.code}
+                      </Text>
+                      <Text style={[styles.planDesc, { color: colors.textSecondary, textAlign }]}>
+                        {plan.code}
+                      </Text>
+                    </View>
+                    <View style={[styles.priceContainer, { flexDirection: rowDir }]}>
+                      <Text style={[styles.priceText, { color }]}>{formatPrice(plan, isRTL)}</Text>
+                      <Text style={[styles.periodText, { color: colors.textTertiary }]}>
+                        / {formatPeriod(plan, isRTL)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+                  {/* Perks */}
+                  {perks.length > 0 && (
+                    <View style={styles.perksList}>
+                      {perks.map((perk, pIdx) => (
+                        <View key={`${plan.plan_id}-${pIdx}`} style={[styles.perkItem, { flexDirection: rowDir }]}>
+                          <View style={[styles.checkCircle, { backgroundColor: `${color}20` }]}>
+                            <Check size={12} color={color} strokeWidth={3} />
+                          </View>
+                          <Text style={[styles.perkText, { color: colors.textPrimary, textAlign }]}>
+                            {perk}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+
+                  <View style={styles.actionContainer}>
+                    <GlassButton
+                      variant={isCurrent ? 'secondary' : isRecommended ? 'primary' : 'secondary'}
+                      fullWidth
+                      disabled={isCurrent || purchasingPlanId === plan.plan_id}
+                      onPress={() => {
+                        if (isCurrent) {
+                          showToast(
+                            isRTL ? 'این پلن در حال حاضر برای شما فعال است' : 'You are currently on this tier'
+                          );
+                        } else {
+                          void handlePurchase(plan);
+                        }
+                      }}
+                    >
+                      {isCurrent
+                        ? isRTL
+                          ? 'پلن فعلی شما'
+                          : 'Current Tier'
+                        : purchasingPlanId === plan.plan_id
+                        ? isRTL
+                          ? 'در حال شروع پرداخت...'
+                          : 'Starting payment...'
+                        : isRTL
+                        ? `خرید ${plan.title || plan.code}`
+                        : `Purchase ${plan.title || plan.code}`}
+                    </GlassButton>
+                  </View>
+                </GlassCard>
+              );
+            })
+          )}
         </View>
       </ScrollView>
     </View>

@@ -17,6 +17,7 @@ import { GlassSheet, ProfileScreenSkeleton } from '@/src/components/common';
 import { StatBox } from '@/src/components/common/StatBox';
 import { ProfileHeaderCard } from '../components/ProfileHeaderCard';
 import { ProfileXpCard } from '../components/ProfileXpCard';
+import { authService } from '@/src/features/auth/services/authService';
 import { ReputationHistorySheet } from '../components/ReputationHistorySheet';
 import { AbuseReportSheet } from '../components/AbuseReportSheet';
 import { ProfileReviewSheet } from '../components/ProfileReviewSheet';
@@ -172,6 +173,8 @@ export function ProfileScreenComponent({
   const [showReputationSheet, setShowReputationSheet] = useState(false);
   const [showReportSheet, setShowReportSheet] = useState(false);
   const [showReviewSheet, setShowReviewSheet] = useState(false);
+  const [sharedReviewEkips, setSharedReviewEkips] = useState<Group[]>([]);
+  const [isReviewEkipsLoading, setIsReviewEkipsLoading] = useState(false);
   const [isRelationBusy, setIsRelationBusy] = useState(false);
   const [claimingMissionId, setClaimingMissionId] = useState<string | null>(null);
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
@@ -200,9 +203,9 @@ export function ProfileScreenComponent({
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const res = await profileService.getUserProfile(me.id);
+        const self = await authService.fetchProfile(me.id);
         if (!cancelled) {
-          updateMe(res.profile);
+          updateMe(self);
         }
       } catch {
         // Keep hydrated cached profile when offline.
@@ -353,7 +356,7 @@ export function ProfileScreenComponent({
       if (claimingMissionId) return;
       setClaimingMissionId(mission.id);
       try {
-        const res = await profileService.claimMissionReward(mission.id);
+        const res = await profileService.claimMissionReward(mission.id, mission.periodKey);
         setUserMissions((prev) =>
           prev.map((m) => (m.id === mission.id ? { ...m, isClaimed: true } : m))
         );
@@ -650,10 +653,23 @@ export function ProfileScreenComponent({
     setShowReportSheet(true);
   }, []);
 
-  const handleOpenReviewSheet = useCallback(() => {
+  const handleOpenReviewSheet = useCallback(async () => {
     setShowActions(false);
-    setShowReviewSheet(true);
-  }, []);
+    setIsReviewEkipsLoading(true);
+    try {
+      const [ownEkips, targetEkips] = await Promise.all([
+        ekipService.getUserEkips({ targetUserId: me.id, pageSize: 50 }),
+        ekipService.getUserEkips({ targetUserId, pageSize: 50 }),
+      ]);
+      const ownEkipIds = new Set(ownEkips.items.map((entry) => entry.group.id));
+      setSharedReviewEkips(targetEkips.items.map((entry) => entry.group).filter((ekip) => ownEkipIds.has(ekip.id)));
+      setShowReviewSheet(true);
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    } finally {
+      setIsReviewEkipsLoading(false);
+    }
+  }, [language, me.id, showToast, targetUserId]);
 
   const handlePrimaryRelationAction = useCallback(async () => {
     if (!profile.id || isRelationBusy) return;
@@ -986,8 +1002,11 @@ export function ProfileScreenComponent({
             onClose={() => setShowReportSheet(false)}
           />
           <ProfileReviewSheet
+            key={profile.id}
             open={showReviewSheet}
             targetUserId={profile.id}
+            ekips={sharedReviewEkips}
+            isLoadingEkips={isReviewEkipsLoading}
             onClose={() => setShowReviewSheet(false)}
           />
         </>

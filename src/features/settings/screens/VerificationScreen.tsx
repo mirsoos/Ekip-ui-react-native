@@ -1,6 +1,6 @@
 // --- START OF FILE VerificationScreen.tsx ---
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,8 +8,10 @@ import {
   ScrollView,
   TextInput,
   BackHandler,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import { useAppData } from '@/src/lib/appData';
 import {
   GlassCard,
@@ -24,6 +26,10 @@ import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import { mediaService, MediaUsageContext } from '@/src/services/media/mediaService';
+import { profileService } from '@/src/features/profile/services/profileService';
+import { useAuthStore } from '@/src/store/authStore';
 
 interface VerificationScreenProps {
   onBack: () => void;
@@ -38,7 +44,6 @@ interface DocumentDetails {
   expiryDate: string;
 }
 
-const Check = getIcon('Check');
 const Lock = getIcon('Lock');
 const Camera = getIcon('Camera');
 const Sparkles = getIcon('Sparkles');
@@ -51,11 +56,16 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
   const insets = useSafeAreaInsets();
   const { me, updateMe, addNotification } = useAppData();
   const { colors } = useTheme();
-  const { isRTL } = useI18n();
+  const { isRTL, language } = useI18n();
   const { showToast } = useToast();
+  const myUserId = useAuthStore((s) => s.me.id);
 
-  const [isVerified, setIsVerified] = useState(me.is_verified ?? true);
-  const [isIdentityVerified, setIsIdentityVerified] = useState(me.is_identity_verified ?? true);
+  const [isVerified, setIsVerified] = useState(Boolean(me.is_verified));
+  const [isIdentityVerified, setIsIdentityVerified] = useState(Boolean(me.is_identity_verified));
+  const [faceAttemptStatus, setFaceAttemptStatus] = useState<number | null>(null);
+  const [faceFailureReason, setFaceFailureReason] = useState<string | null>(null);
+  const [faceScore, setFaceScore] = useState<number | null>(null);
+  const [isFaceBusy, setIsFaceBusy] = useState(false);
 
   const [showDocModal, setShowDocModal] = useState(false);
   const [showFaceModal, setShowFaceModal] = useState(false);
@@ -71,6 +81,34 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
   const [faceScanStep, setFaceScanStep] = useState<'idle' | 'scanning' | 'smiling' | 'success'>('idle');
   const [docScanning, setDocScanning] = useState(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const FACE_STATUS = {
+    PENDING: 1,
+    APPROVED: 2,
+    REJECTED: 3,
+    FAILED: 4,
+  } as const;
+
+  const refreshFaceStatus = useCallback(async () => {
+    try {
+      const res = await profileService.getMyFaceVerificationStatus();
+      setIsVerified(res.isFaceVerified);
+      const attempt = res.latestAttempt;
+      setFaceAttemptStatus(attempt?.status ?? null);
+      setFaceFailureReason(attempt?.failureReason ?? null);
+      setFaceScore(attempt?.similarityScore ?? null);
+    } catch {
+      // Keep local state when status lookup fails.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!myUserId) return;
+    const timer = setTimeout(() => {
+      void refreshFaceStatus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [myUserId, refreshFaceStatus]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -120,22 +158,85 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
     });
   };
 
-  const startFaceScan = () => {
+  const startFaceScan = async () => {
+    if (isFaceBusy) return;
     setShowFaceModal(true);
     setFaceScanStep('scanning');
+    setIsFaceBusy(true);
+    try {
+      let result: ImagePicker.ImagePickerResult;
+      if (Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (perm.granted) {
+          result = await ImagePicker.launchCameraAsync({
+            mediaTypes: ['images'],
+            cameraType: ImagePicker.CameraType.front,
+            quality: 0.8,
+            allowsEditing: false,
+          });
+        } else {
+          result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.8,
+            allowsEditing: false,
+          });
+        }
+      } else {
+        result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.8,
+          allowsEditing: false,
+        });
+      }
 
-    const t1 = setTimeout(() => {
+      if (result.canceled || !result.assets?.[0]?.uri) {
+        setFaceScanStep('idle');
+        setShowFaceModal(false);
+        return;
+      }
+
+      const asset = result.assets[0];
       setFaceScanStep('smiling');
-    }, 1800);
+      const uploaded = await mediaService.uploadMedia({
+        uri: asset.uri,
+        usageContext: MediaUsageContext.FACE_VERIFICATION_SELFIE,
+        mimeType: asset.mimeType,
+        fileName: asset.fileName,
+      });
 
-    const t2 = setTimeout(() => {
-      setFaceScanStep('success');
-      setIsIdentityVerified(true);
-      setIsVerified(true);
-      updateMe({ is_verified: true, is_identity_verified: true });
-    }, 3600);
+      const submit = await profileService.submitFaceVerification(uploaded.asset.id);
+      setFaceAttemptStatus(submit.status);
 
-    timersRef.current.push(t1, t2);
+      if (submit.status === FACE_STATUS.APPROVED) {
+        setFaceScanStep('success');
+        setIsVerified(true);
+        updateMe({ is_verified: true });
+        showToast(isRTL ? 'احراز چهره تایید شد!' : 'Face verification approved!');
+      } else if (submit.status === FACE_STATUS.PENDING) {
+        setFaceScanStep('success');
+        showToast(
+          isRTL
+            ? 'سلفی ارسال شد؛ نتیجه پس از بررسی اعلام می‌شود'
+            : 'Selfie submitted; you will be notified with the result',
+          'info'
+        );
+        void refreshFaceStatus();
+      } else {
+        setFaceScanStep('idle');
+        setShowFaceModal(false);
+        showToast(
+          isRTL ? 'احراز چهره تایید نشد' : 'Face verification was not approved',
+          'error'
+        );
+        void refreshFaceStatus();
+      }
+    } catch (err) {
+      setFaceScanStep('idle');
+      setShowFaceModal(false);
+      showToast(parseGrpcError(err, language).message, 'error');
+    } finally {
+      setIsFaceBusy(false);
+    }
   };
 
   const handleScanDocument = () => {
@@ -242,9 +343,18 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
                 ? isRTL
                   ? 'حساب کاربری تایید شده • هویت معتبر'
                   : 'Verified Account • Trusted Profile'
+                : faceAttemptStatus === FACE_STATUS.PENDING
+                ? isRTL
+                  ? 'در حال بررسی احراز هویت'
+                  : 'Verification Under Review'
+                : faceAttemptStatus === FACE_STATUS.REJECTED ||
+                    faceAttemptStatus === FACE_STATUS.FAILED
+                ? isRTL
+                  ? 'احراز چهره تایید نشد • دوباره تلاش کنید'
+                  : 'Face verification failed • Try again'
                 : isRTL
-                ? 'در حال بررسی احراز هویت'
-                : 'Verification Under Review'}
+                ? 'هنوز احراز هویت نشده'
+                : 'Not verified yet'}
             </Text>
           </View>
 
@@ -256,10 +366,10 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
           >
             <View style={styles.statBox}>
               <Text style={[styles.statVal, { color: colors.textPrimary }]}>
-                {isRTL ? '۹۹٪' : '99%'}
+                —
               </Text>
               <Text style={[styles.statLbl, { color: colors.textTertiary }]}>
-                {isRTL ? 'اعتبار هویت' : 'Trust Score'}
+                {isRTL ? 'امتیاز هویت در دسترس نیست' : 'Trust score unavailable'}
               </Text>
             </View>
             <View
@@ -270,16 +380,18 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
               ]}
             >
               <Text style={[styles.statVal, { color: colors.textPrimary }]}>
-                {isRTL ? 'سطح ۲' : 'Tier 2'}
+                —
               </Text>
               <Text style={[styles.statLbl, { color: colors.textTertiary }]}>
-                {isRTL ? 'سطح کاربری' : 'Trust Tier'}
+                {isRTL ? 'سطح هویت در دسترس نیست' : 'Trust tier unavailable'}
               </Text>
             </View>
             <View style={styles.statBox}>
-              <Text style={[styles.statVal, { color: colors.textPrimary }]}>AES-256</Text>
+              <Text style={[styles.statVal, { color: colors.textPrimary }]}>
+                {isVerified ? (isRTL ? 'تاییدشده' : 'Verified') : (isRTL ? 'تاییدنشده' : 'Unverified')}
+              </Text>
               <Text style={[styles.statLbl, { color: colors.textTertiary }]}>
-                {isRTL ? 'رمزنگاری شده' : 'Encrypted'}
+                {isRTL ? 'وضعیت حساب' : 'Account status'}
               </Text>
             </View>
           </View>
@@ -300,18 +412,38 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
                 {isRTL ? 'اسکن بیومتریک چهره' : 'Biometric Face Scan'}
               </Text>
               <Text style={[styles.itemDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL ? 'تشخیص زنده بودن سه‌بعدی' : '3D dynamic liveness detection'}
+                {faceAttemptStatus === FACE_STATUS.PENDING
+                  ? isRTL
+                    ? 'در حال بررسی توسط سامانه...'
+                    : 'Under review...'
+                  : faceAttemptStatus === FACE_STATUS.REJECTED || faceAttemptStatus === FACE_STATUS.FAILED
+                  ? isRTL
+                    ? `تایید نشد${faceFailureReason ? ` · ${faceFailureReason}` : ''}`
+                    : `Not approved${faceFailureReason ? ` · ${faceFailureReason}` : ''}`
+                  : isVerified
+                  ? isRTL
+                    ? 'تشخیص زنده بودن سه‌بعدی · تایید شده'
+                    : '3D dynamic liveness · Verified'
+                  : isRTL
+                  ? 'تشخیص زنده بودن سه‌بعدی'
+                  : '3D dynamic liveness detection'}
+                {faceScore !== null ? ` · ${(faceScore * 100).toFixed(0)}%` : ''}
               </Text>
             </View>
             <GlassButton
               variant={isIdentityVerified ? 'secondary' : 'primary'}
               size="sm"
               onPress={startFaceScan}
+              disabled={isFaceBusy || isVerified}
             >
-              {isIdentityVerified
+              {isVerified
                 ? isRTL
-                  ? 'اسکن دوباره'
-                  : 'Re-scan'
+                  ? 'تایید شده'
+                  : 'Verified'
+                : isFaceBusy
+                ? isRTL
+                  ? 'در حال ارسال...'
+                  : 'Submitting...'
                 : isRTL
                 ? 'اسکن'
                 : 'Scan'}
@@ -352,10 +484,9 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
                 {isRTL ? 'احراز شماره موبایل' : 'Phone Authentication'}
               </Text>
               <Text style={[styles.itemDesc, { color: colors.textSecondary, textAlign }]}>
-                +98 912 ••• 0199 · {isRTL ? 'تایید شده' : 'Verified'}
+                {me.phone || (isRTL ? 'شماره‌ای ثبت نشده' : 'No phone number on file')}
               </Text>
             </View>
-            <Check size={18} color={colors.brandGreen} />
           </View>
         </GlassCard>
 
@@ -366,13 +497,12 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             </View>
             <View style={[{ flex: 1 }, textSpacing]}>
               <Text style={[styles.itemTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'ایمیل سازمانی' : 'Institutional Email'}
+                {isRTL ? 'ایمیل حساب' : 'Account Email'}
               </Text>
               <Text style={[styles.itemDesc, { color: colors.textSecondary, textAlign }]}>
-                vance@ekip-command.mil · {isRTL ? 'تایید شده' : 'Verified'}
+                {me.email || (isRTL ? 'ایمیلی ثبت نشده' : 'No email on file')}
               </Text>
             </View>
-            <Check size={18} color={colors.brandGreen} />
           </View>
         </GlassCard>
 
@@ -529,25 +659,25 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
 
           <Text style={[styles.scanStatusText, { color: colors.textPrimary }]}>
             {faceScanStep === 'scanning' &&
-              (isRTL ? 'در حال اسکن نقاط بیومتریک چهره...' : 'Scanning biometric points...')}
+              (isRTL ? 'در حال آماده‌سازی دوربین سلفی...' : 'Preparing selfie camera...')}
             {faceScanStep === 'smiling' &&
               (isRTL
-                ? 'لطفاً پلک بزنید یا لبخند بزنید...'
-                : 'Please blink or smile naturally...')}
+                ? 'در حال آپلود سلفی و ارسال برای بررسی...'
+                : 'Uploading selfie and submitting...')}
             {faceScanStep === 'success' &&
               (isRTL
-                ? '✓ تطابق بیومتریک ۹۹.۷٪ با موفقیت تایید شد!'
-                : '✓ 99.7% Biometric Match Confirmed!')}
+                ? '✓ سلفی شما ثبت شد'
+                : '✓ Your selfie was submitted')}
           </Text>
 
           <Text style={[styles.scanDesc, { color: colors.textSecondary }]}>
             {faceScanStep === 'success'
               ? isRTL
-                ? 'نمایه رمزنگاری شده چهره شما در سامانه ثبت گردید.'
-                : 'Your cryptographic face profile has been anchored.'
+                ? 'نتیجه از طریق اعلان به شما اطلاع داده می‌شود.'
+                : 'You will be notified with the result.'
               : isRTL
-              ? 'چهره خود را درون کادر نگه داشته و از نور مناسب مطمئن شوید.'
-              : 'Keep your face inside the focal area and ensure good lighting.'}
+              ? 'چهره خود را داخل کادر نگه دارید و از نور مناسب مطمئن شوید. آواتار پروفایل باید از قبل تنظیم شده باشد.'
+              : 'Keep your face inside the frame with good lighting. A profile avatar must be set first.'}
           </Text>
 
           {faceScanStep === 'success' && (

@@ -11,7 +11,7 @@ import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
 import { useAuthStore } from '@/src/store/authStore';
-import { authService, OtpPurpose } from '../services/authService';
+import { authService, OtpChannel, OtpPurpose } from '../services/authService';
 import type { OtpChallengeState } from '../screens/AuthScreen';
 
 export function TwoFactorView({
@@ -49,11 +49,13 @@ export function TwoFactorView({
     if (otp.length < 6 || isVerifying) return;
     setIsVerifying(true);
     try {
-      const { profile } = await authService.loginWithOtp({
-        channel: challenge.channel,
-        identifier: challenge.identifier,
-        code: otp,
-      });
+      const { profile } = challenge.challengeToken
+        ? await authService.completeTwoFactorLogin(challenge.challengeToken, otp)
+        : await authService.loginWithOtp({
+            channel: challenge.channel,
+            identifier: challenge.identifier!,
+            code: otp,
+          });
       await completeAuth(profile, { isNewUser: false });
       onComplete();
     } catch (err) {
@@ -65,7 +67,7 @@ export function TwoFactorView({
   };
 
   const handleResend = async () => {
-    if (resendTimer > 0 || isResending) return;
+    if (resendTimer > 0 || isResending || !challenge.identifier) return;
     setIsResending(true);
     try {
       const res = await authService.requestOtp({
@@ -113,7 +115,9 @@ export function TwoFactorView({
         {t('auth.2faTitle')}
       </Text>
       <Text style={[styles.subtitle, { color: colors.textSecondary, textAlign: 'center' }]}>
-        {`${t('auth.2faSubtitle')} (${challenge.identifier})`}
+        {challenge.challengeToken
+              ? t(challenge.channel === OtpChannel.SMS ? 'auth.smsChallenge' : 'auth.emailChallenge')
+              : `${t('auth.2faSubtitle')} (${challenge.identifier})`}
       </Text>
 
       <View style={styles.inputWrap}>
@@ -179,7 +183,7 @@ export function TwoFactorView({
         <TouchableOpacity
           activeOpacity={0.7}
           disabled={resendTimer > 0 || isResending}
-          onPress={handleResend}
+          onPress={challenge.challengeToken ? onBack : handleResend}
           style={styles.resendBtn}
         >
           <Text
@@ -190,7 +194,7 @@ export function TwoFactorView({
           >
             {resendTimer > 0
               ? `${t('auth.resendCode')} (${resendTimer}s)`
-              : t('auth.resendCode')}
+              : t(challenge.challengeToken ? 'auth.restartLogin' : 'auth.resendCode')}
           </Text>
         </TouchableOpacity>
       </View>

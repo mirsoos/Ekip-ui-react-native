@@ -6,15 +6,25 @@ import { AuroraBackground } from '@/src/components/AuroraBackground';
 import { useAuthStore } from '@/src/store/authStore';
 import { useTheme } from '@/src/lib/theme';
 
+import { useToast } from '@/src/lib/ToastContext';
+import { parseGrpcError } from '@/src/services/grpc';
+import { useI18n } from '@/src/lib/i18n';
+
 export default function OnboardingRoute() {
   const router = useRouter();
   const { isDark } = useTheme();
   const completeOnboarding = useAuthStore((s) => s.completeOnboarding);
 
+  const { showToast } = useToast();
+  const { language } = useI18n();
   const handleComplete = useCallback(async () => {
-    await completeOnboarding();
-    router.replace('/(tabs)/discover');
-  }, [completeOnboarding, router]);
+    try {
+      await completeOnboarding();
+      router.replace('/(tabs)/discover');
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    }
+  }, [completeOnboarding, router, showToast, language]);
 
   return (
     <View style={styles.container}>

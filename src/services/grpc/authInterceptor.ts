@@ -4,6 +4,8 @@ import type { AuthSession } from './sessionStorage';
 const ACCESS_TOKEN_REFRESH_BUFFER_MS = 30_000;
 
 export const PUBLIC_AUTH_METHODS = new Set<string>([
+  'ekip.user.v1.UserGrpc/CheckUsernameAvailability',
+  'ekip.user.v1.UserGrpc/CompleteTwoFactorLogin',
   'ekip.user.v1.UserGrpc/Login',
   'ekip.user.v1.UserGrpc/RegisterUser',
   'ekip.user.v1.UserGrpc/RefreshToken',
@@ -46,10 +48,20 @@ export function createAuthInterceptor(deps: AuthInterceptorDeps): Interceptor {
     inFlightRefresh = (async () => {
       try {
         const refreshed = await deps.refreshSession(current.refreshToken);
+        if (deps.getSession()?.refreshToken !== current.refreshToken) {
+          throw new ConnectError('Session changed', Code.Canceled);
+        }
         await deps.saveSession(refreshed);
         deps.onSessionRefreshed?.(refreshed);
         return refreshed.accessToken;
-      } catch {
+      } catch (err) {
+        const rejected = err instanceof ConnectError && (
+          err.code === Code.Unauthenticated ||
+          err.metadata.get('x-error-code') === 'AUTH.ACCOUNT_BANNED' ||
+          err.metadata.get('x-error-code') === 'AUTH.ACCOUNT_SUSPENDED' ||
+          err.metadata.get('x-error-code') === 'AUTH.INVALID_REFRESH_TOKEN'
+        );
+        if (!rejected || deps.getSession()?.refreshToken !== current.refreshToken) throw err;
         await deps.clearSession();
         deps.onUnauthorized?.();
         return null;

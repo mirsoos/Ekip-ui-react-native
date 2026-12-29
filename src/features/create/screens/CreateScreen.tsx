@@ -22,10 +22,16 @@ import { CategoryTypeSelector } from '../components/CategoryTypeSelector';
 import { TagSelector } from '../components/TagSelector';
 import { AISuggestionsSheet } from '../components/AISuggestionsSheet';
 import { SelectMembersSheet } from '../components/SelectMembersSheet';
+import { CityPickerSheet, type SelectedCity } from '@/src/features/auth/components/CityPickerSheet';
 import { allInterests } from '@/src/lib/demoData';
 import { useTheme, spacing, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
+import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import { locationService } from '@/src/services/location/locationService';
+import { useAuthStore } from '@/src/store/authStore';
+import { ekipService } from '@/src/features/ekip/services/ekipService';
 import type { Group, GroupCategory, GroupType, Profile } from '@/src/types/database';
 
 const coverOptions = [
@@ -60,7 +66,10 @@ export const CreateScreen = React.memo(
     const { me, addGroup, addNotification } = useAppData();
     const insets = useSafeAreaInsets();
     const { colors } = useTheme();
-    const { t, isRTL } = useI18n();
+    const { t, isRTL, language } = useI18n();
+    const { showToast } = useToast();
+    const meCityId = useAuthStore((s) => s.me.city_id ?? null);
+    const meCityLabel = useAuthStore((s) => s.me.city ?? null);
 
     const [step, setStep] = useState(0);
     const [title, setTitle] = useState('');
@@ -72,7 +81,14 @@ export const CreateScreen = React.memo(
     const scrollViewRef = useRef<any>(null);
     const [minMembers, setMinMembers] = useState('2');
     const [maxMembers, setMaxMembers] = useState('10');
-    const [city, setCity] = useState(me.city ?? 'بخش ۷ - ستاد فرماندهی');
+    const [city, setCity] = useState(meCityLabel ?? '');
+    const [cityId, setCityId] = useState<string | null>(meCityId);
+    const [cityLat, setCityLat] = useState<number | null>(null);
+    const [cityLng, setCityLng] = useState<number | null>(null);
+    const [showCityPicker, setShowCityPicker] = useState(false);
+    const [subCategory, setSubCategory] = useState('');
+    const [addressDetail, setAddressDetail] = useState('');
+    const [durationHours, setDurationHours] = useState('2');
     const [locationName, setLocationName] = useState('');
     const [tags, setTags] = useState<string[]>(['عملیات تاکتیکی', 'شناسایی و دیده‌بانی']);
     const [ageMin, setAgeMin] = useState('');
@@ -88,6 +104,7 @@ export const CreateScreen = React.memo(
     const [eventDate, setEventDate] = useState('2026-10-20');
     const [eventTime, setEventTime] = useState('18:00');
     const [showAI, setShowAI] = useState(false);
+    const [isCreating, setIsCreating] = useState(false);
 
     // انیمیشن ورود نرم هر مرحله روی موبایل و وب (معادل کلاس animate-raise)
     const [stepAnim] = useState(() => new Animated.Value(1));
@@ -120,11 +137,11 @@ export const CreateScreen = React.memo(
             : initialMembers.length >= 1;
         return basicValid && membersValid;
       }
-      if (step === 1) return Boolean(minMembers && city);
+      if (step === 1) return Boolean(minMembers && cityId);
       if (step === 2) return true;
       if (step === 3) return Boolean(eventDate && eventTime);
       return true;
-    }, [step, title, description, groupType, initialMembers.length, minMembers, city, eventDate, eventTime]);
+    }, [step, title, description, groupType, initialMembers.length, minMembers, cityId, eventDate, eventTime]);
 
     const toggleInitialMember = useCallback(
       (profile: Profile) => {
@@ -148,59 +165,133 @@ export const CreateScreen = React.memo(
       );
     }, []);
 
-    const handleCreate = useCallback(() => {
-      Keyboard.dismiss();
-      const newGroup: Group = {
-        id: `g-${Date.now()}`,
-        owner_id: 'me',
-        title: title.trim(),
-        description: description.trim(),
-        category,
-        group_type: groupType,
-        min_members: parseInt(minMembers, 10) || 2,
-        max_members: parseInt(maxMembers, 10) || 10,
-        city: city.trim(),
-        location_name: locationName.trim() || null,
-        latitude: null,
-        longitude: null,
-        tags,
-        age_min: ageMin ? parseInt(ageMin, 10) : null,
-        age_max: ageMax ? parseInt(ageMax, 10) : null,
-        required_level: requiredLevel ? parseInt(requiredLevel, 10) : null,
-        required_honor: requiredHonor ? parseInt(requiredHonor, 10) : null,
-        gender_preference: (genderPref as any) || 'any',
-        avg_cost: avgCost ? parseInt(avgCost, 10) : 0,
-        cover_url: coverUrl,
-        premium_only: premiumOnly,
-        visibility: 'public',
-        auto_accept: autoAccept,
-        is_repeating: isRepeating,
-        event_date: `${eventDate}T${eventTime}:00Z`,
-        views: 0,
-        member_count: 1 + initialMembers.length,
-        created_at: new Date().toISOString(),
-        owner: me,
-      };
+    const handleCitySelect = useCallback(async (selected: SelectedCity) => {
+      setCityId(selected.id);
+      setCity(selected.label);
+      locationService.rememberCityLabel(selected.id, selected.label);
+      try {
+        const countries = await locationService.getActiveCountries();
+        const preferred = countries.find((c) => c.isoCode.toUpperCase() === 'IR') ?? countries[0];
+        if (!preferred) return;
+        const res = await locationService.searchCities({ countryId: preferred.id, pageSize: 50 });
+        const matched = res.items.find((item) => item.id === selected.id);
+        if (matched) {
+          setCityLat(matched.latitude);
+          setCityLng(matched.longitude);
+        }
+      } catch {
+        // Coordinates fall back to defaults below.
+      }
+    }, []);
 
-      addGroup(newGroup);
-      addNotification({
-        type: 'group_request',
-        title: isRTL ? 'اکیپ جدید مستقر شد' : 'Ekip Deployed',
-        body: isRTL
-          ? `اکیپ «${title}» با موفقیت در ${city} ثبت و منتشر گردید.`
-          : `"${title}" has been registered and broadcast across ${city}.`,
-        icon: 'Rocket',
-      });
-      onCreated(newGroup);
+    const handleCreate = useCallback(async () => {
+      Keyboard.dismiss();
+      if (isCreating) return;
+      if (!cityId) {
+        showToast(isRTL ? 'لطفاً شهر را انتخاب کنید' : 'Please select a city', 'error');
+        return;
+      }
+      const minMembersNum = parseInt(minMembers, 10) || 2;
+      const maxMembersNum = parseInt(maxMembers, 10) || 10;
+      const eventIso = new Date(`${eventDate}T${eventTime}:00Z`).toISOString();
+      const joinDeadlineIso = new Date(new Date(eventIso).getTime() - 2 * 60 * 60 * 1000).toISOString();
+      const effectiveAddress = (addressDetail.trim() || locationName.trim() || city.trim()).trim();
+
+      setIsCreating(true);
+      try {
+        const ekipId = await ekipService.createEkip({
+          title: title.trim(),
+          description: description.trim(),
+          category,
+          subCategory: subCategory.trim() || (category === 'work' ? 'Business' : 'Entertainment'),
+          groupType,
+          cityId,
+          locationName: locationName.trim() || city.trim(),
+          addressDetail: effectiveAddress.length >= 5 ? effectiveAddress : `${city.trim()} - ${effectiveAddress}`.padEnd(5, ' ').trim(),
+          latitude: cityLat ?? 35.6892,
+          longitude: cityLng ?? 51.389,
+          minMembers: Math.max(2, minMembersNum),
+          maxMembers: maxMembersNum >= minMembersNum ? maxMembersNum : minMembersNum,
+          durationHours: Math.max(0.5, parseFloat(durationHours) || 2),
+          eventDateTimeIso: eventIso,
+          joinDeadlineIso: joinDeadlineIso < new Date().toISOString() ? new Date(Date.now() + 60 * 60 * 1000).toISOString() : joinDeadlineIso,
+          targetGender: genderPref,
+          minAge: ageMin ? parseInt(ageMin, 10) : null,
+          maxAge: ageMax ? parseInt(ageMax, 10) : null,
+          minLevel: requiredLevel ? parseInt(requiredLevel, 10) : null,
+          minHonor: requiredHonor ? parseInt(requiredHonor, 10) : null,
+          premiumOnly,
+          isAutoAccept: autoAccept,
+          estimatedCost: avgCost ? parseFloat(avgCost) : null,
+          tags,
+          mediaAssetIds: [],
+          hostCompanionUserIds: initialMembers.map((m) => m.id),
+        });
+
+        const newGroup: Group = {
+          id: ekipId,
+          owner_id: me.id,
+          title: title.trim(),
+          description: description.trim(),
+          category,
+          group_type: groupType,
+          min_members: Math.max(2, minMembersNum),
+          max_members: maxMembersNum,
+          city: city.trim(),
+          city_id: cityId,
+          location_name: locationName.trim() || null,
+          latitude: cityLat,
+          longitude: cityLng,
+          tags,
+          age_min: ageMin ? parseInt(ageMin, 10) : null,
+          age_max: ageMax ? parseInt(ageMax, 10) : null,
+          required_level: requiredLevel ? parseInt(requiredLevel, 10) : null,
+          required_honor: requiredHonor ? parseInt(requiredHonor, 10) : null,
+          gender_preference: (genderPref as any) || 'any',
+          avg_cost: avgCost ? parseInt(avgCost, 10) : 0,
+          cover_url: coverUrl,
+          premium_only: premiumOnly,
+          visibility: 'public',
+          auto_accept: autoAccept,
+          is_repeating: isRepeating,
+          event_date: eventIso,
+          views: 0,
+          member_count: 1 + initialMembers.length,
+          created_at: new Date().toISOString(),
+          owner: me,
+        };
+
+        addGroup(newGroup);
+        addNotification({
+          type: 'group_request',
+          title: isRTL ? 'اکیپ جدید مستقر شد' : 'Ekip Deployed',
+          body: isRTL
+            ? `اکیپ «${title}» با موفقیت در ${city} ثبت و منتشر گردید.`
+            : `"${title}" has been registered and broadcast across ${city}.`,
+          icon: 'Rocket',
+        });
+        onCreated(newGroup);
+      } catch (err) {
+        showToast(parseGrpcError(err, language).message, 'error');
+      } finally {
+        setIsCreating(false);
+      }
     }, [
+      isCreating,
       title,
       description,
       category,
+      subCategory,
       groupType,
+      cityId,
+      city,
+      cityLat,
+      cityLng,
       minMembers,
       maxMembers,
-      city,
       locationName,
+      addressDetail,
+      durationHours,
       tags,
       ageMin,
       ageMax,
@@ -214,11 +305,13 @@ export const CreateScreen = React.memo(
       isRepeating,
       eventDate,
       eventTime,
-      initialMembers.length,
+      initialMembers,
       me,
       addGroup,
       addNotification,
       isRTL,
+      language,
+      showToast,
       onCreated,
     ]);
 
@@ -396,17 +489,43 @@ export const CreateScreen = React.memo(
                   </View>
                 </View>
 
+                <Text
+                  style={[styles.fieldLabel, { color: colors.textSecondary, textAlign }]}
+                >
+                  {isRTL ? 'زیرشاخه' : 'Sub-category'}
+                </Text>
+                <GlassInput
+                  placeholder={isRTL ? 'مثلاً بوردگیم / کافه‌گردی' : 'e.g. Boardgames / Cafe'}
+                  value={subCategory}
+                  onChangeText={setSubCategory}
+                />
+
                 <GlassInput
                   icon="MapPin"
                   placeholder={t('create.cityPlaceholder')}
                   value={city}
                   onChangeText={setCity}
+                  editable={false}
+                  onPress={() => setShowCityPicker(true)}
                 />
 
                 <GlassInput
-                  placeholder={t('create.locationPlaceholder')}
+                  placeholder={isRTL ? 'نام مکان / کافه' : 'Venue / Place name'}
                   value={locationName}
                   onChangeText={setLocationName}
+                />
+
+                <GlassInput
+                  placeholder={isRTL ? 'آدرس دقیق محل قرار' : 'Exact meeting address'}
+                  value={addressDetail}
+                  onChangeText={setAddressDetail}
+                />
+
+                <GlassInput
+                  placeholder={isRTL ? 'مدت اکیپ (ساعت)' : 'Duration (hours)'}
+                  value={durationHours}
+                  onChangeText={setDurationHours}
+                  keyboardType="numeric"
                 />
 
                 <TagSelector
@@ -546,6 +665,13 @@ export const CreateScreen = React.memo(
           selectedMembers={initialMembers}
           onToggleMember={toggleInitialMember}
           maxSelection={groupType === 'couple' ? 1 : undefined}
+        />
+
+        <CityPickerSheet
+          open={showCityPicker}
+          selectedCityId={cityId}
+          onSelect={handleCitySelect}
+          onClose={() => setShowCityPicker(false)}
         />
       </KeyboardAvoidingView>
     );

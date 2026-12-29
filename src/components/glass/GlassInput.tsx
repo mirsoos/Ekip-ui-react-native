@@ -25,6 +25,8 @@ export interface GlassInputProps {
   onBlur?: () => void;
   onSubmitEditing?: () => void;
   returnKeyType?: 'done' | 'go' | 'next' | 'search' | 'send';
+  editable?: boolean;
+  onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -42,6 +44,8 @@ export function GlassInputComponent({
   onBlur,
   onSubmitEditing,
   returnKeyType,
+  editable = true,
+  onPress,
   style,
 }: GlassInputProps) {
   const { colors, isDark } = useTheme();
@@ -77,7 +81,13 @@ export function GlassInputComponent({
   return (
     <TouchableOpacity
       activeOpacity={1}
-      onPress={() => internalInputRef.current?.focus()}
+      onPress={() => {
+        if (onPress) {
+          onPress();
+          return;
+        }
+        internalInputRef.current?.focus();
+      }}
       style={inputStyle}
     >
       {icon && (
@@ -108,6 +118,7 @@ export function GlassInputComponent({
         onBlur={onBlur}
         onSubmitEditing={onSubmitEditing}
         returnKeyType={returnKeyType}
+        editable={editable}
         style={inputTextStyle}
       />
     </TouchableOpacity>

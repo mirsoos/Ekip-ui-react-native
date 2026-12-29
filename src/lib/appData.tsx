@@ -1,7 +1,4 @@
 import React, { createContext, useContext, useState, useCallback, useMemo, type ReactNode } from 'react';
-import {
-  demoProfiles, demoMembers, demoConversations, demoMessages,
-} from './demoData';
 import type {
   Profile, Group, GroupMember, GroupRequest, Conversation, Message,
   Notification, Badge, Mission, Friendship,
@@ -10,6 +7,7 @@ import { useAuthStore } from '../store/authStore';
 import { useEkipStore } from '../store/ekipStore';
 import { useNotificationStore } from '../store/notificationStore';
 import { useUserStore } from '../store/userStore';
+import { useConversationStore } from '../store/conversationStore';
 
 interface AppData {
   me: Profile;
@@ -62,40 +60,25 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const addFriend = useUserStore((s) => s.addFriend);
   const updateFriend = useUserStore((s) => s.updateFriend);
 
-  // Conversation & Message state
-  const [conversations, setConversations] = useState<Conversation[]>(demoConversations);
-  const [messages, setMessages] = useState<Record<string, Message[]>>(demoMessages);
-  const members = demoMembers;
+  // Conversation state is sourced from the backend via conversationStore.
+  const conversations = useConversationStore((s) => s.conversations);
+  const markConversationReadLocal = useConversationStore((s) => s.markConversationReadLocal);
+  const [messages] = useState<Record<string, Message[]>>({});
+  const members = useMemo<GroupMember[]>(() => [], []);
 
-  const addMessage = useCallback((convId: string, body: string) => {
-    const newMsg: Message = {
-      id: `msg-${Date.now()}`,
-      conversation_id: convId,
-      sender_id: 'me',
-      body,
-      media_url: null,
-      read_at: null,
-      created_at: new Date().toISOString(),
-      sender: demoProfiles[0],
-    };
-    setMessages((prev) => ({
-      ...prev,
-      [convId]: [...(prev[convId] ?? []), newMsg],
-    }));
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id === convId
-          ? { ...c, last_message: body, last_message_at: newMsg.created_at }
-          : c
-      )
-    );
-  }, []);
+  const addMessage = useCallback(
+    (_convId: string, _body: string) => {
+      // Messages are sent through the chat store / messaging gRPC service.
+    },
+    []
+  );
 
-  const markConversationRead = useCallback((convId: string) => {
-    setConversations((prev) =>
-      prev.map((c) => (c.id === convId ? { ...c, unread_count: 0 } : c))
-    );
-  }, []);
+  const markConversationRead = useCallback(
+    (convId: string) => {
+      markConversationReadLocal(convId);
+    },
+    [markConversationReadLocal]
+  );
 
   const value = useMemo(
     () => ({

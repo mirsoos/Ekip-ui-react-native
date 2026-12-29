@@ -193,3 +193,27 @@ test('authInterceptor clears session and triggers onUnauthorized when refresh fa
   assert.equal(session, null);
   assert.equal(unauthorizedCalled, 1);
 });
+
+test('transient refresh failures preserve the session and propagate the network error', async () => {
+  for (const code of [Code.Unavailable, Code.DeadlineExceeded, Code.Internal]) {
+    const session: AuthSession = {
+      userId: 'u1', sessionId: 's1', accessToken: 'expired', refreshToken: 'valid',
+      accessTokenExpiresAtMs: 1, refreshTokenExpiresAtMs: Date.now() + 60_000, tokenVersion: 1,
+    };
+    const failure = new ConnectError('temporary', code);
+    const handler = createAuthInterceptor({
+      getSession: () => session,
+      refreshSession: async () => { throw failure; },
+      saveSession: async () => assert.fail(),
+      clearSession: async () => assert.fail(),
+      onUnauthorized: () => assert.fail(),
+    })(async () => assert.fail());
+    await assert.rejects(() => handler(makeUnaryReq('getUserProfile')), (err) => err === failure);
+  }
+});
+
+test('second-factor login and username lookup are public, security settings are private', () => {
+  assert.ok(isPublicAuthMethod(UserGrpc.typeName, 'CompleteTwoFactorLogin'));
+  assert.ok(isPublicAuthMethod(UserGrpc.typeName, 'CheckUsernameAvailability'));
+  assert.ok(!isPublicAuthMethod(UserGrpc.typeName, 'GetSecuritySettings'));
+});

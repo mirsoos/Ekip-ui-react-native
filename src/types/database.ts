@@ -16,8 +16,13 @@ export interface Profile {
   email: string | null;
   phone: string | null;
   gender: Gender | null;
+  birth_date?: string;
+  has_completed_tour?: boolean;
+  mood_description?: string;
+  mood_color?: string;
   age: number | null;
   city: string | null;
+  city_id?: string | null;
   job: string | null;
   bio: string | null;
   avatar_url: string | null;
@@ -50,6 +55,7 @@ export interface Group {
   min_members: number;
   max_members: number | null;
   city: string;
+  city_id?: string | null;
   location_name: string | null;
   latitude: number | null;
   longitude: number | null;

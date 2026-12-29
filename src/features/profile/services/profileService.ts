@@ -88,13 +88,25 @@ export interface UserFriendItem {
   sinceIso: string;
 }
 
-export interface ProfileDetailsPayload {
+export interface BlockedUserItem {
+  relationId: string;
+  userId: string;
+  username: string;
   firstName: string;
   lastName: string;
-  bio?: string;
-  jobTitle?: string;
-  cityId?: string;
-  mbtiTypes?: number;
+  avatarUrl: string | null;
+  blockedAtIso: string;
+}
+
+export interface ProfileDetailsPayload {
+  firstName?: string;
+  lastName?: string;
+  bio?: string | null;
+  jobTitle?: string | null;
+  cityId?: string | null;
+  mbtiTypes?: number | null;
+  birthDate?: string;
+  userGender?: number;
 }
 
 const BADGE_ICON_MAP: Record<string, string> = {
@@ -159,13 +171,17 @@ export const profileService = {
   },
 
   async updateProfileDetails(payload: ProfileDetailsPayload): Promise<boolean> {
+    const paths = Object.keys(payload).map((key) => key.replace(/[A-Z]/g, c => '_' + c.toLowerCase()));
+    if (!paths.length) return true;
     const res = await grpcClients.user.updateProfileDetails({
-      firstName: payload.firstName.trim(),
-      lastName: payload.lastName.trim(),
-      bio: payload.bio?.trim() || undefined,
-      jobTitle: payload.jobTitle?.trim() || undefined,
-      cityId: payload.cityId || undefined,
-      mbtiTypes: payload.mbtiTypes,
+      patch: {
+        ...payload,
+        bio: payload.bio ?? undefined,
+        jobTitle: payload.jobTitle ?? undefined,
+        cityId: payload.cityId ?? undefined,
+        mbtiTypes: payload.mbtiTypes ?? undefined,
+      },
+      updateMask: { paths },
     });
     return res.success;
   },
@@ -215,6 +231,102 @@ export const profileService = {
     return res.success;
   },
 
+  async updateProfilePrivacy(params: { isSearchable?: boolean; showLastSeen?: boolean; showContacts?: boolean }): Promise<boolean> {
+    const paths = Object.keys(params).map((key) => key.replace(/[A-Z]/g, c => '_' + c.toLowerCase()));
+    const res = await grpcClients.user.updateProfilePrivacy({ patch: params, updateMask: { paths } });
+    return res.success;
+  },
+
+  async submitFaceVerification(selfieMediaAssetId: string): Promise<{ attemptId: string; status: number }> {
+    const res = await grpcClients.user.submitFaceVerification({
+      selfieMediaAssetId,
+    });
+    return { attemptId: res.attemptId, status: res.status };
+  },
+
+  async getMyFaceVerificationStatus(): Promise<{
+    isFaceVerified: boolean;
+    verifiedFaceAssetId?: string;
+    latestAttempt?: {
+      attemptId: string;
+      avatarAssetId: string;
+      selfieAssetId: string;
+      isAvatarReVerification: boolean;
+      status: number;
+      similarityScore?: number;
+      livenessScore?: number;
+      failureReason?: string;
+      createdAt: string;
+      processedAt?: string;
+    };
+  }> {
+    const res = await grpcClients.user.getMyFaceVerificationStatus({});
+    const attempt = res.latestAttempt;
+    return {
+      isFaceVerified: res.isFaceVerified,
+      verifiedFaceAssetId: res.verifiedFaceAssetId,
+      latestAttempt: attempt
+        ? {
+            attemptId: attempt.attemptId,
+            avatarAssetId: attempt.avatarAssetId,
+            selfieAssetId: attempt.selfieAssetId,
+            isAvatarReVerification: attempt.isAvatarReVerification,
+            status: attempt.status,
+            similarityScore: attempt.similarityScore,
+            livenessScore: attempt.livenessScore,
+            failureReason: attempt.failureReason,
+            createdAt: attempt.createdAtUtc ? timestampDate(attempt.createdAtUtc).toISOString() : '',
+            processedAt: attempt.processedAtUtc
+              ? timestampDate(attempt.processedAtUtc).toISOString()
+              : undefined,
+          }
+        : undefined,
+    };
+  },
+
+  async changeUsername(newUsername: string): Promise<{ success: boolean; username: string }> {
+    const res = await grpcClients.user.changeUsername({ newUsername: newUsername.trim() });
+    return { success: res.success, username: res.username };
+  },
+
+  async searchUsers(params: {
+    query: string;
+    cursor?: string;
+    pageSize?: number;
+  }): Promise<{
+    items: {
+      id: string;
+      username: string;
+      first_name: string;
+      last_name: string;
+      avatar_url: string | null;
+      is_verified: boolean;
+      is_identity_verified: boolean;
+      level: number;
+    }[];
+    nextCursor?: string;
+    hasMore: boolean;
+  }> {
+    const res = await grpcClients.user.searchUsers({
+      query: params.query.trim(),
+      cursor: params.cursor || undefined,
+      pageSize: params.pageSize ?? 20,
+    });
+    const items = await Promise.all(
+      res.items.map(async (item) => ({
+        id: item.userId,
+        username: item.username,
+        first_name: item.firstName,
+        last_name: item.lastName,
+        avatar_url: await mediaService.resolveMediaUrl(item.avatarAssetId),
+        is_verified: item.isFaceVerified,
+        is_identity_verified: item.isNationalIdVerified,
+        level: item.currentLevel,
+      }))
+    );
+    return { items, nextCursor: res.nextCursor, hasMore: res.hasMore };
+  },
+
   async sendFriendRequest(targetUserId: string): Promise<boolean> {
     const res = await grpcClients.userRelation.sendFriendRequest({ targetUserId });
     return res.success;
@@ -238,6 +350,26 @@ export const profileService = {
   async unblockUser(targetUserId: string): Promise<boolean> {
     const res = await grpcClients.userRelation.unblockUser({ targetUserId });
     return res.success;
+  },
+
+  async getBlockedUsers(params: {
+    cursor?: string;
+    pageSize?: number;
+  } = {}): Promise<{ items: BlockedUserItem[]; nextCursor?: string; hasMore: boolean }> {
+    const res = await grpcClients.userRelation.getBlockedUsers({
+      cursor: params.cursor || undefined,
+      pageSize: params.pageSize ?? 50,
+    });
+    const items = await Promise.all(res.items.map(async (item) => ({
+      relationId: item.relationId,
+      userId: item.userId,
+      username: item.username,
+      firstName: item.firstName,
+      lastName: item.lastName,
+      avatarUrl: await mediaService.resolveMediaUrl(item.avatarAssetId),
+      blockedAtIso: item.blockedAtUtc ? timestampDate(item.blockedAtUtc).toISOString() : '',
+    })));
+    return { items, nextCursor: res.nextCursor, hasMore: res.hasMore };
   },
 
   async getUserFriends(params: {
@@ -361,7 +493,7 @@ export const profileService = {
     }));
   },
 
-  async claimMissionReward(missionId: string): Promise<{
+  async claimMissionReward(missionId: string, periodKey?: string): Promise<{
     rewardXp: number;
     rewardHonor: number;
     totalXp: number;
@@ -369,7 +501,10 @@ export const profileService = {
     totalHonor: number;
     unlockedBadgeId?: string;
   }> {
-    const res = await grpcClients.gamification.claimMissionReward({ missionId });
+    const res = await grpcClients.gamification.claimMissionReward({
+      missionId,
+      periodKey: periodKey || undefined,
+    });
     return {
       rewardXp: res.rewardXp,
       rewardHonor: res.rewardHonor,

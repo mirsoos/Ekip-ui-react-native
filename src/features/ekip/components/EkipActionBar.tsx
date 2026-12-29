@@ -1,6 +1,6 @@
 // --- START OF FILE EkipActionBar.tsx ---
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, Platform, Animated } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassButton, FrostedGlass } from '@/src/components/glass';
@@ -8,6 +8,11 @@ import { Icons } from '@/src/lib/icons';
 import { useTheme } from '@/src/lib/theme';
 import { useAppData } from '@/src/lib/appData';
 import { useI18n } from '@/src/lib/i18n';
+import { useToast } from '@/src/lib/ToastContext';
+import { useAuthStore } from '@/src/store/authStore';
+import { useConversationStore } from '@/src/store/conversationStore';
+import { EkipApplicationStatus, ekipService } from '../services/ekipService';
+import { parseGrpcError } from '@/src/services/grpc';
 import type { Group } from '@/src/types/database';
 
 export function EkipActionBarComponent({
@@ -16,17 +21,25 @@ export function EkipActionBarComponent({
   onOpenChat,
   onOpenJoinSheet,
   onCancelRequest,
+  myApplicationStatus,
+  isMember: isMemberOverride,
 }: {
   group: Group;
   onOpenProfile?: (userId: string) => void;
   onOpenChat?: (conversationId: string) => void;
   onOpenJoinSheet?: () => void;
   onCancelRequest?: () => void;
+  myApplicationStatus?: number | null;
+  isMember?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const { me, members, requests, conversations } = useAppData();
+  const { me } = useAppData();
   const { colors, isDark } = useTheme();
-  const { t, isRTL } = useI18n();
+  const { t, isRTL, language } = useI18n();
+  const { showToast } = useToast();
+  const myUserId = useAuthStore((s) => s.me.id);
+  const fetchConversations = useConversationStore((s) => s.fetchConversations);
+  const [isOpeningChat, setIsOpeningChat] = useState(false);
 
   const [enterAnim] = useState(() => new Animated.Value(0));
 
@@ -45,21 +58,21 @@ export function EkipActionBarComponent({
     outputRange: [95, 0],
   });
 
-  const groupMembers = useMemo(
-    () => members.filter((m) => m.group_id === group.id && m.status === 'active'),
-    [members, group.id]
-  );
+  const myRequestStatus =
+    myApplicationStatus === EkipApplicationStatus.APPROVED
+      ? 'accepted'
+      : myApplicationStatus === EkipApplicationStatus.PENDING_HOST_APPROVAL ||
+        myApplicationStatus === EkipApplicationStatus.WAITLISTED
+      ? 'pending'
+      : myApplicationStatus === EkipApplicationStatus.CANCELED ||
+        myApplicationStatus === EkipApplicationStatus.REJECTED ||
+        myApplicationStatus === EkipApplicationStatus.INVALIDATED_BY_COMPANION
+      ? 'rejected'
+      : null;
+  const myRequest = myRequestStatus ? { status: myRequestStatus } : null;
 
-  const myRequest = useMemo(
-    () => requests.find((r) => r.group_id === group.id && r.user_id === 'me'),
-    [requests, group.id]
-  );
-
-  const isOwner = group.owner_id === 'me';
-  const isMember = useMemo(
-    () => groupMembers.some((m) => m.user_id === 'me'),
-    [groupMembers]
-  );
+  const isOwner = group.owner_id === myUserId;
+  const isMember = Boolean(isMemberOverride) || myRequestStatus === 'accepted';
 
   const levelOk = !group.required_level || me.level >= group.required_level;
   const honorOk = !group.required_honor || me.honor_score >= group.required_honor;
@@ -75,12 +88,19 @@ export function EkipActionBarComponent({
   const spotsLeft = group.max_members ? group.max_members - group.member_count : null;
   const full = spotsLeft !== null && spotsLeft <= 0;
 
-  const handleStartChat = useCallback(() => {
-    if (!onOpenChat) return;
-    const existing = conversations.find((c) => c.group_id === group.id);
-    if (existing) onOpenChat(existing.id);
-    else onOpenChat('c2');
-  }, [conversations, group.id, onOpenChat]);
+  const handleStartChat = useCallback(async () => {
+    if (!onOpenChat || isOpeningChat) return;
+    setIsOpeningChat(true);
+    try {
+      const conversation = await ekipService.getEkipConversation(group.id);
+      await fetchConversations().catch(() => {});
+      onOpenChat(conversation.id);
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    } finally {
+      setIsOpeningChat(false);
+    }
+  }, [group.id, onOpenChat, fetchConversations, showToast, language, isOpeningChat]);
 
   const rowDirStyle = { flexDirection: (isRTL ? 'row-reverse' : 'row') as 'row' | 'row-reverse' };
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -19,7 +19,7 @@ export interface VerifyContactSheetProps {
   open: boolean;
   channel: OtpChannelValue;
   identifier: string;
-  onVerified: (result: { channel: OtpChannelValue; identifier: string; verificationToken: string }) => void;
+  onVerified: (result: { channel: OtpChannelValue; identifier: string; verificationToken: string; expiresAtMs: number }) => void;
   onClose: () => void;
 }
 
@@ -38,6 +38,11 @@ export function VerifyContactSheet({
   const [resendTimer, setResendTimer] = useState(0);
   const [isSending, setIsSending] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   const sendOtp = useCallback(async () => {
     if (!identifier.trim()) return;
@@ -51,6 +56,7 @@ export function VerifyContactSheet({
       setResendTimer(res.retryAfterSeconds || 60);
     } catch (err) {
       showToast(parseGrpcError(err, language).message, 'error');
+      onCloseRef.current();
     } finally {
       setIsSending(false);
     }
@@ -89,7 +95,7 @@ export function VerifyContactSheet({
         code,
       });
       showToast(isRTL ? 'تایید با موفقیت انجام شد.' : 'Verified successfully.', 'success');
-      onVerified({ channel, identifier, verificationToken: res.verificationToken });
+      onVerified({ channel, identifier, verificationToken: res.verificationToken, expiresAtMs: res.expiresAtMs });
       onClose();
     } catch (err) {
       showToast(parseGrpcError(err, language).message, 'error');

@@ -12,18 +12,25 @@ import {
   type NativeScrollEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppData } from '@/src/lib/appData';
 import { EkipCard } from '@/src/features/ekip/components/EkipCard';
+import { ekipService } from '@/src/features/ekip/services/ekipService';
 import { GlassEmpty, GlassButton } from '@/src/components/glass';
 import { AIAssistantBanner } from '../components/AIAssistantBanner';
 import { CommunityMembersRow } from '../components/CommunityMembersRow';
-import { DiscoverFilterSheet } from '../components/DiscoverFilterSheet';
+import { DiscoverFilterSheet, type DiscoverCityOption } from '../components/DiscoverFilterSheet';
+import { DiscoverTrendsRow } from '../components/DiscoverTrendsRow';
+import { trendService } from '../services/trendService';
+import { profileService, ViewerRelationStatusGrpc } from '@/src/features/profile/services/profileService';
 import { EkipCardSkeleton, CommunityMembersRowSkeleton } from '@/src/components/common';
-import { cities } from '@/src/lib/demoData';
 import { useTheme, spacing, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
+import { useToast } from '@/src/lib/ToastContext';
 import { getMultiRowContentPaddingTop } from '@/src/lib/headerLayout';
-import type { Group } from '@/src/types/database';
+import { parseGrpcError } from '@/src/services/grpc';
+import { locationService } from '@/src/services/location/locationService';
+import { useAuthStore } from '@/src/store/authStore';
+import { useUserStore } from '@/src/store/userStore';
+import type { Group, Profile } from '@/src/types/database';
 
 export interface DiscoverScreenHandle {
   openFilters: () => void;
@@ -82,10 +89,27 @@ export const DiscoverScreen = React.memo(
     },
     ref
   ) {
-    const { groups, profiles } = useAppData();
+    const profiles = useUserStore((s) => s.profiles);
+    const relationStatusById = useUserStore((s) => s.relationStatusById);
+    const meCityId = useAuthStore((s) => s.me.city_id ?? null);
     const insets = useSafeAreaInsets();
     const { colors } = useTheme();
-    const { t, isRTL } = useI18n();
+    const { t, isRTL, language } = useI18n();
+    const { showToast } = useToast();
+
+    const [feedGroups, setFeedGroups] = useState<Group[]>([]);
+    const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
+    const [hasMore, setHasMore] = useState(false);
+    const [isLoadingFeed, setIsLoadingFeed] = useState(false);
+    const [isLoadingMore, setIsLoadingMore] = useState(false);
+    const [isInitialized, setIsInitialized] = useState(false);
+    const [isCityResolved, setIsCityResolved] = useState(Boolean(meCityId));
+    const [cityOptions, setCityOptions] = useState<DiscoverCityOption[]>([]);
+    const [trendingTerms, setTrendingTerms] = useState<string[]>([]);
+    const [userResults, setUserResults] = useState<Profile[]>([]);
+    const [userResultsQuery, setUserResultsQuery] = useState('');
+    const [isSearchingUsers, setIsSearchingUsers] = useState(false);
+    const [selectedCityId, setSelectedCityId] = useState<string | null>(meCityId ?? null);
 
     const flatListRef = useRef<FlatList<Group>>(null);
     const initialOffset = useMemo(
@@ -126,14 +150,150 @@ export const DiscoverScreen = React.memo(
       setShowFilters(false);
     }, []);
 
+    // Resolve the initial city id from the profile; if missing, fall back to the
+    // first country's city list so the feed can still be loaded.
+    useEffect(() => {
+      let cancelled = false;
+      const ensureCity = async () => {
+        setIsCityResolved(Boolean(meCityId));
+        try {
+          if (meCityId) return;
+          const countries = await locationService.getActiveCountries();
+          const preferred = countries.find((c) => c.isoCode.toUpperCase() === 'IR') ?? countries[0];
+          if (!preferred) return;
+          const res = await locationService.searchCities({
+            countryId: preferred.id,
+            pageSize: 20,
+          });
+          if (!cancelled && res.items.length > 0) {
+            const first = res.items[0];
+            setSelectedCityId(first.id);
+          }
+        } catch {
+          // Feed will show a friendly empty/error state.
+        } finally {
+          if (!cancelled) setIsCityResolved(true);
+        }
+      };
+      void ensureCity();
+      return () => {
+        cancelled = true;
+      };
+    }, [meCityId]);
+
+    // Populate the city filter options from the active country.
+    useEffect(() => {
+      let cancelled = false;
+      const loadCityOptions = async () => {
+        try {
+          const countries = await locationService.getActiveCountries();
+          const preferred = countries.find((c) => c.isoCode.toUpperCase() === 'IR') ?? countries[0];
+          if (!preferred) return;
+          const res = await locationService.searchCities({
+            countryId: preferred.id,
+            pageSize: 25,
+          });
+          if (!cancelled) {
+            const mapped: DiscoverCityOption[] = res.items
+              .map((item) => ({
+                id: item.id,
+                label: (isRTL ? item.nativeName || item.englishName : item.englishName || item.nativeName) || '',
+              }))
+              .filter((option) => Boolean(option.label));
+            setCityOptions(mapped);
+          }
+        } catch {
+          // Filter chips simply stay empty if location lookup fails.
+        }
+      };
+      void loadCityOptions();
+      return () => {
+        cancelled = true;
+      };
+    }, [isRTL]);
+
+    const effectiveCityId = cityFilter !== 'all' ? cityFilter : selectedCityId;
+
+    useEffect(() => {
+      if (!effectiveCityId) return;
+      let cancelled = false;
+      void Promise.all([
+        trendService.getCityTrends(effectiveCityId, 6),
+        trendService.getPopularSearchQueries(effectiveCityId, 6),
+      ]).then(([trends, popular]) => {
+        if (cancelled) return;
+        const terms = [...trends.map((item) => item.keyword), ...popular];
+        setTrendingTerms([...new Set(terms.filter(Boolean))].slice(0, 8));
+      }).catch(() => {
+        if (!cancelled) setTrendingTerms([]);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, [effectiveCityId]);
+
+    const fetchFeedPage = useCallback(
+      async (opts: { cursor?: string; reset?: boolean }) => {
+        const targetCityId = effectiveCityId;
+        if (!targetCityId) return;
+        if (opts.reset) {
+          setIsLoadingFeed(true);
+        } else {
+          setIsLoadingMore(true);
+        }
+        try {
+          const res = await ekipService.getEkipFeed({
+            cityId: targetCityId,
+            category: categoryFilter,
+            cursor: opts.cursor,
+            pageSize: 20,
+          });
+          setFeedGroups((prev) => {
+            const items = res.items.map((entry) => entry.group);
+            if (opts.reset) return items;
+            const existing = new Set(prev.map((g) => g.id));
+            return [...prev, ...items.filter((g) => !existing.has(g.id))];
+          });
+          setNextCursor(res.nextCursor);
+          setHasMore(res.hasMore);
+        } catch (err) {
+          showToast(parseGrpcError(err, language).message, 'error');
+          if (opts.reset) setFeedGroups([]);
+        } finally {
+          setIsLoadingFeed(false);
+          setIsLoadingMore(false);
+          setIsInitialized(true);
+        }
+      },
+      [effectiveCityId, categoryFilter, language, showToast]
+    );
+
+    useEffect(() => {
+      if (!effectiveCityId) return;
+      const timer = setTimeout(() => {
+        void fetchFeedPage({ reset: true });
+      }, 0);
+      return () => clearTimeout(timer);
+    }, [effectiveCityId, categoryFilter, fetchFeedPage]);
+
+    const handleLoadMore = useCallback(() => {
+      if (!nextCursor || !hasMore || isLoadingMore || isLoadingFeed) return;
+      void fetchFeedPage({ cursor: nextCursor });
+    }, [nextCursor, hasMore, isLoadingMore, isLoadingFeed, fetchFeedPage]);
+
+    const handleScrollInternal = useCallback(
+      (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+        handleScroll(e);
+        const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+        if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 200) {
+          handleLoadMore();
+        }
+      },
+      [handleScroll, handleLoadMore]
+    );
+
     const filtered = useMemo(() => {
-      let result = groups;
-      if (categoryFilter !== 'all') {
-        result = result.filter((g) => g.category === categoryFilter);
-      }
-      if (cityFilter !== 'all') {
-        result = result.filter((g) => g.city === cityFilter);
-      }
+      let result = effectiveCityId ? feedGroups : [];
       if (premiumOnly) {
         result = result.filter((g) => g.premium_only);
       }
@@ -150,7 +310,88 @@ export const DiscoverScreen = React.memo(
         }
       }
       return result;
-    }, [groups, search, categoryFilter, cityFilter, premiumOnly]);
+    }, [effectiveCityId, feedGroups, search, premiumOnly]);
+
+    const isReadyWithoutCity = isCityResolved && !effectiveCityId;
+    const showLoading = isLoading || isLoadingFeed || (!isInitialized && !isReadyWithoutCity) || !isCityResolved;
+
+    useEffect(() => {
+      const query = search.trim();
+      if (!query || !effectiveCityId || !isInitialized) return;
+      const timer = setTimeout(() => {
+        void trendService.logSearchQuery(effectiveCityId, query, filtered.length).catch(() => {});
+      }, 700);
+      return () => clearTimeout(timer);
+    }, [search, effectiveCityId, isInitialized, filtered.length]);
+
+    const handleSelectTrend = useCallback((term: string) => {
+      onChangeSearch?.(term);
+    }, [onChangeSearch]);
+
+    // Search users by username through the backend (min 3 chars).
+    useEffect(() => {
+      const query = search.trim();
+      if (query.length < 3) {
+        return;
+      }
+      let cancelled = false;
+      const timer = setTimeout(() => {
+        setIsSearchingUsers(true);
+        profileService
+          .searchUsers({ query, pageSize: 6 })
+          .then((res) => {
+            if (cancelled) return;
+            const mapped: Profile[] = res.items.map((item) => ({
+              id: item.id,
+              username: item.username,
+              first_name: item.first_name,
+              last_name: item.last_name,
+              email: null,
+              phone: null,
+              gender: null,
+              age: null,
+              city: null,
+              job: null,
+              bio: null,
+              avatar_url: item.avatar_url,
+              banner_url: null,
+              interests: null,
+              personality_type: null,
+              social_links: null,
+              is_premium: false,
+              is_verified: item.is_verified,
+              is_identity_verified: item.is_identity_verified,
+              level: item.level,
+              xp: 0,
+              xp_to_next: 100,
+              honor_score: 0,
+              reputation_level: `Level ${item.level}`,
+              mood: null,
+              created_at: '',
+            }));
+            setUserResults(mapped);
+            setUserResultsQuery(query);
+            setIsSearchingUsers(false);
+          })
+          .catch(() => {
+            if (!cancelled) {
+              setUserResults([]);
+              setIsSearchingUsers(false);
+            }
+          });
+      }, 350);
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    }, [search]);
+
+    const visibleUserResults = useMemo(
+      () => userResultsQuery === search.trim()
+        ? userResults.filter((profile) => relationStatusById[profile.id] !== ViewerRelationStatusGrpc.BLOCKED_BY_ME)
+        : [],
+      [relationStatusById, search, userResults, userResultsQuery]
+    );
 
     const featured = filtered[0];
     const remaining = useMemo(() => (filtered.length > 1 ? filtered.slice(1) : []), [filtered]);
@@ -164,10 +405,11 @@ export const DiscoverScreen = React.memo(
     const handleResetFilters = useCallback(() => {
       setCategoryFilter('all');
       setCityFilter('all');
+      setSelectedCityId(meCityId ?? null);
       setPremiumOnly(false);
       onChangeSearch?.('');
       setShowFilters(false);
-    }, [onChangeSearch]);
+    }, [onChangeSearch, meCityId]);
 
     const handleOpenFeatured = useCallback(() => {
       if (featured) {
@@ -184,8 +426,9 @@ export const DiscoverScreen = React.memo(
       () => (
         <View>
           <AIAssistantBanner onPress={onOpenAI} />
+          <DiscoverTrendsRow terms={trendingTerms} onSelect={handleSelectTrend} />
 
-          {isLoading ? (
+          {showLoading ? (
             <View style={styles.sectionWrap}>
               <View style={[styles.sectionHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
                 <Text
@@ -222,7 +465,21 @@ export const DiscoverScreen = React.memo(
             </View>
           ) : null}
 
-          {isLoading ? (
+          {search.trim().length >= 3 && visibleUserResults.length > 0 && (
+            <CommunityMembersRow
+              profiles={visibleUserResults}
+              onOpenProfile={onOpenProfile}
+              isRTL={isRTL}
+            />
+          )}
+          {search.trim().length >= 3 && isSearchingUsers && visibleUserResults.length === 0 && (
+            <View style={styles.sectionWrap}>
+              <Text style={[styles.sectionBadge, { color: colors.textTertiary }]}>
+                {isRTL ? 'در حال جست‌وجوی کاربران...' : 'Searching users...'}
+              </Text>
+            </View>
+          )}
+          {showLoading ? (
             <CommunityMembersRowSkeleton />
           ) : (
             <CommunityMembersRow
@@ -243,7 +500,7 @@ export const DiscoverScreen = React.memo(
                 },
               ]}
             >
-              {t('discover.allSquads')} {isLoading ? '' : `(${filtered.length})`}
+              {t('discover.allSquads')} {showLoading ? '' : `(${filtered.length})`}
             </Text>
           </View>
         </View>
@@ -254,17 +511,23 @@ export const DiscoverScreen = React.memo(
         featured,
         filtered.length,
         handleOpenFeatured,
-        isLoading,
+        showLoading,
         isRTL,
         onOpenAI,
         onOpenProfile,
         otherProfiles,
+        trendingTerms,
+        handleSelectTrend,
+        visibleUserResults,
+        isSearchingUsers,
+        search,
+        colors.textTertiary,
         t,
       ]
     );
 
     const listEmptyComponent = useMemo(() => {
-      if (isLoading) {
+      if (showLoading) {
         return (
           <View style={styles.sectionWrap}>
             <EkipCardSkeleton />
@@ -278,8 +541,8 @@ export const DiscoverScreen = React.memo(
           <View style={styles.sectionWrap}>
             <GlassEmpty
               icon="Search"
-              title={t('discover.emptyTitle')}
-              subtitle={t('discover.emptyDesc')}
+              title={t(effectiveCityId ? 'discover.emptyTitle' : 'discover.noCityTitle')}
+              subtitle={t(effectiveCityId ? 'discover.emptyDesc' : 'discover.noCityDesc')}
               action={
                 hasActiveFilters ? (
                   <GlassButton variant="secondary" onPress={handleResetFilters}>
@@ -293,7 +556,7 @@ export const DiscoverScreen = React.memo(
       }
 
       return undefined;
-    }, [filtered.length, handleResetFilters, hasActiveFilters, isLoading, t]);
+    }, [effectiveCityId, filtered.length, handleResetFilters, hasActiveFilters, showLoading, t]);
 
     const contentContainerStyle = useMemo(
       () => [
@@ -311,9 +574,9 @@ export const DiscoverScreen = React.memo(
         <FlatList<Group>
           ref={flatListRef}
           contentOffset={initialOffset}
-          onScroll={handleScroll}
+          onScroll={handleScrollInternal}
           scrollEventThrottle={100}
-          data={isLoading ? [] : remaining}
+          data={showLoading ? [] : remaining}
           renderItem={renderGroup}
           ItemSeparatorComponent={GroupCardSeparator}
           keyExtractor={keyExtractor}
@@ -326,6 +589,8 @@ export const DiscoverScreen = React.memo(
           contentContainerStyle={contentContainerStyle}
           ListHeaderComponent={listHeader}
           ListEmptyComponent={listEmptyComponent}
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.4}
         />
 
         <DiscoverFilterSheet
@@ -337,7 +602,7 @@ export const DiscoverScreen = React.memo(
           onChangeCity={setCityFilter}
           premiumOnly={premiumOnly}
           onChangePremiumOnly={setPremiumOnly}
-          cities={cities}
+          cities={cityOptions}
           onReset={handleResetFilters}
         />
       </View>

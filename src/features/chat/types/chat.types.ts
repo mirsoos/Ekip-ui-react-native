@@ -300,6 +300,10 @@ export interface ChatState {
   setTypingAction: (conversationId: string, author: Author, action: TypingAction | null) => void;
   loadHistoricalMessages: (conversationId: string, limit?: number) => Promise<number>;
   loadNewerMessages: (conversationId: string, limit?: number) => Promise<number>;
+  loadConversationMessages: (conversationId: string, currentUserId: string) => Promise<void>;
+  refreshConversationMessages: (conversationId: string, currentUserId: string) => Promise<void>;
+  historyCursorMap: Record<string, string | undefined>;
+  loadedConversations: Record<string, boolean>;
   seedConversation: (conversationId: string, messages: Message[]) => void;
   markConversationAsRead: (conversationId: string) => void;
   clearConversation: (conversationId: string) => void;

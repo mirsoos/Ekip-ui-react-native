@@ -7,14 +7,17 @@ import {
   ScrollView,
   StyleSheet,
   TouchableOpacity,
-  Image,
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppData } from '@/src/lib/appData';
+import { isValidAdultBirthDate } from '@/src/features/auth/services/birthDate';
+import { useAuthStore } from '@/src/store/authStore';
+import { authService, MBTI_LABELS } from '@/src/features/auth/services/authService';
+import type { ProfileDetailsPayload } from '@/src/features/profile/services/profileService';
+import { ProfileMediaEditor, saveProfileMedia, type MediaEdits } from '../components/ProfileMediaEditor';
 import { GlassButton, GlassInput } from '@/src/components/glass';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { allInterests } from '@/src/lib/demoData';
@@ -22,16 +25,11 @@ import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import { profileService } from '@/src/features/profile/services/profileService';
+import { CityPickerSheet, type SelectedCity } from '@/src/features/auth/components/CityPickerSheet';
+import { locationService } from '@/src/services/location/locationService';
 import type { Gender } from '@/src/types/database';
-
-const AVATAR_PRESETS = [
-  'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=256&h=256&fit=crop',
-  'https://images.pexels.com/photos/774909/pexels-photo-774909.jpeg?auto=compress&cs=tinysrgb&w=256&h=256&fit=crop',
-  'https://images.pexels.com/photos/1043471/pexels-photo-1043471.jpeg?auto=compress&cs=tinysrgb&w=256&h=256&fit=crop',
-  'https://images.pexels.com/photos/762020/pexels-photo-762020.jpeg?auto=compress&cs=tinysrgb&w=256&h=256&fit=crop',
-  'https://images.pexels.com/photos/1220794/pexels-photo-1220794.jpeg?auto=compress&cs=tinysrgb&w=256&h=256&fit=crop',
-  'https://images.pexels.com/photos/1130626/pexels-photo-1130626.jpeg?auto=compress&cs=tinysrgb&w=256&h=256&fit=crop',
-];
 
 export function PersonalInfoScreenComponent({
   onBack,
@@ -40,21 +38,31 @@ export function PersonalInfoScreenComponent({
   onOpenVerification?: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const { me, updateMe } = useAppData();
+  const me = useAuthStore(s => s.me);
+  const updateMe = useAuthStore(s => s.updateMe);
+  const savedProfile = useRef(me);
+  const initial = savedProfile.current;
   const { colors } = useTheme();
-  const { isRTL } = useI18n();
+  const { isRTL, language, t } = useI18n();
   const { showToast } = useToast();
+
+  const [isSaving, setIsSaving] = useState(false);
 
   const [firstName, setFirstName] = useState(me.first_name);
   const [lastName, setLastName] = useState(me.last_name);
   const [username, setUsername] = useState(me.username);
   const [job, setJob] = useState(me.job ?? '');
   const [city, setCity] = useState(me.city ?? '');
+  const [cityId, setCityId] = useState<string | null>(me.city_id ?? null);
+  const [showCityPicker, setShowCityPicker] = useState(false);
   const [bio, setBio] = useState(me.bio ?? '');
-  const [age, setAge] = useState(me.age ? String(me.age) : '28');
-  const [gender, setGender] = useState<Gender>(me.gender ?? 'male');
-  const [selectedAvatar, setSelectedAvatar] = useState(me.avatar_url ?? AVATAR_PRESETS[0]);
-  const [interests, setInterests] = useState<string[]>(me.interests ?? ['بوردگیم', 'کافه‌گردی']);
+  const [birth, setBirth] = useState(me.birth_date ?? '');
+  const [gender, setGender] = useState<Gender | null>(me.gender);
+  const [media, setMedia] = useState<MediaEdits>({});
+  const [interests, setInterests] = useState<string[]>(me.interests ?? []);
+  const [mbti, setMbti] = useState(me.personality_type ?? '');
+  const [mood, setMood] = useState(me.mood ?? '');
+  const [links, setLinks] = useState(() => Object.entries(me.social_links ?? {}).map(([platform, url]) => ({ platform, url })));
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -70,45 +78,88 @@ export function PersonalInfoScreenComponent({
 
   const toggleInterest = useCallback((tag: string) => {
     setInterests((prev) =>
-      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : prev.length >= 20 ? prev : [...prev, tag]
     );
   }, []);
 
-  const handleSave = useCallback(() => {
+  const handleSave = async () => {
     Keyboard.dismiss();
-    updateMe({
-      first_name: firstName,
-      last_name: lastName,
-      username,
-      job: job || null,
-      city: city || null,
-      bio: bio || null,
-      age: parseInt(age, 10) || null,
-      gender,
-      avatar_url: selectedAvatar,
-      interests,
-    });
-    showToast(isRTL ? 'اطلاعات کاربری با موفقیت به‌روزرسانی شد' : 'Dossier updated successfully');
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      onBack();
-    }, 1200);
-  }, [
-    updateMe,
-    firstName,
-    lastName,
-    username,
-    job,
-    city,
-    bio,
-    age,
-    gender,
-    selectedAvatar,
-    interests,
-    isRTL,
-    showToast,
-    onBack,
-  ]);
+    if (isSaving) return;
+    const type = MBTI_LABELS.findIndex(label => label === mbti.trim().toUpperCase());
+    const changedBirth = birth !== (initial.birth_date ?? '');
+    if (!firstName.trim() || !lastName.trim() || firstName.trim().length > 100 || lastName.trim().length > 100 ||
+        !/^[a-z0-9_.]{3,50}$/i.test(username.trim()) || type < 0 || job.length > 150 || bio.length > 1000 ||
+        (changedBirth && !isValidAdultBirthDate(birth)) ||
+        links.some(x => !x.platform.trim() || !x.url.trim()) || new Set(links.map(x => x.platform.trim().toLowerCase())).size !== links.length) {
+      showToast(t('edit.invalid'), 'error');
+      return;
+    }
+    const patch: ProfileDetailsPayload = {};
+    if (firstName.trim() !== initial.first_name) patch.firstName = firstName.trim();
+    if (lastName.trim() !== initial.last_name) patch.lastName = lastName.trim();
+    if (job.trim() !== (initial.job ?? '')) patch.jobTitle = job.trim() || null;
+    if (bio.trim() !== (initial.bio ?? '')) patch.bio = bio.trim() || null;
+    if (cityId !== initial.city_id) patch.cityId = cityId;
+    if (changedBirth) patch.birthDate = birth;
+    if (gender && gender !== initial.gender) patch.userGender = gender === 'male' ? 0 : gender === 'female' ? 1 : 2;
+    if (mbti !== (initial.personality_type ?? '')) patch.mbtiTypes = type || null;
+    setIsSaving(true);
+    try {
+      if (username.trim().toLowerCase() !== initial.username.toLowerCase()) {
+        if (!await authService.isUsernameAvailable(username)) {
+          showToast(t('auth.usernameTaken'), 'error');
+          return;
+        }
+        await profileService.changeUsername(username);
+        savedProfile.current = { ...savedProfile.current, username: username.trim().toLowerCase() };
+      }
+      if (Object.keys(patch).length) {
+        if (!await profileService.updateProfileDetails(patch)) throw new Error('Profile details were not saved');
+        savedProfile.current = {
+          ...savedProfile.current,
+          first_name: firstName.trim(), last_name: lastName.trim(), job: job.trim() || null,
+          bio: bio.trim() || null, city_id: cityId, city: city || null,
+          birth_date: birth, gender, personality_type: mbti || null,
+        };
+      }
+      if (JSON.stringify(interests) !== JSON.stringify(initial.interests ?? [])) {
+        if (!await profileService.updateInterests(interests)) throw new Error('Interests were not saved');
+        savedProfile.current = { ...savedProfile.current, interests };
+      }
+      if (mood.trim() !== (initial.mood ?? '')) {
+        if (!await profileService.setMoodWidget({
+        moodEmoji: mood.trim() || undefined, clearMood: !mood.trim(),
+        moodColor: initial.mood_color, moodDescription: initial.mood_description,
+        })) throw new Error('Mood was not saved');
+        savedProfile.current = { ...savedProfile.current, mood: mood.trim() || null };
+      }
+      if (JSON.stringify(links.map(x => [x.platform, x.url])) !== JSON.stringify(Object.entries(initial.social_links ?? {}))) {
+        if (!await profileService.updateSocialLinks(links)) throw new Error('Social links were not saved');
+        savedProfile.current = {
+          ...savedProfile.current,
+          social_links: Object.fromEntries(links.map(({ platform, url }) => [platform.trim().toLowerCase(), url.trim()])),
+        };
+      }
+      await saveProfileMedia(media);
+      setMedia({});
+      const refreshed = await authService.fetchProfile(me.id);
+      savedProfile.current = refreshed;
+      updateMe(refreshed);
+      showToast(isRTL ? 'اطلاعات کاربری با موفقیت به‌روزرسانی شد' : 'Dossier updated successfully');
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => {
+        onBack();
+      }, 1200);
+    } catch (err) {
+      await authService.fetchProfile(me.id).then((profile) => {
+        savedProfile.current = profile;
+        updateMe(profile);
+      }).catch(() => updateMe(savedProfile.current));
+      showToast(parseGrpcError(err, language).message + ' ' + t('edit.partial'), 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const genderOptions = useMemo(
     () => [
@@ -140,34 +191,7 @@ export function PersonalInfoScreenComponent({
           },
         ]}
       >
-        {/* Avatar Preset Selector */}
-        <View style={{ gap: spacing.sm }}>
-          <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign }]}>
-            {isRTL ? 'تصویر پروفایل' : 'Operator Avatar'}
-          </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: spacing.md, paddingVertical: spacing.xs, flexDirection: rowDir, flexGrow: 1 }}
-          >
-            {AVATAR_PRESETS.map((url) => {
-              const isSelected = selectedAvatar === url;
-              return (
-                <TouchableOpacity
-                  key={url}
-                  activeOpacity={0.8}
-                  onPress={() => setSelectedAvatar(url)}
-                  style={[
-                    styles.avatarChoice,
-                    isSelected && { borderColor: colors.brandPink, borderWidth: 2 },
-                  ]}
-                >
-                  <Image source={{ uri: url }} style={styles.avatarImg} />
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
+        <ProfileMediaEditor avatar={me.avatar_url} banner={me.banner_url} edits={media} onChange={setMedia} />
 
         {/* Inputs */}
         <View style={{ gap: spacing.md, marginTop: spacing.md }}>
@@ -208,16 +232,17 @@ export function PersonalInfoScreenComponent({
                 icon="MapPin"
                 placeholder={isRTL ? 'شهر / منطقه' : 'Sector HQ / City'}
                 value={city}
-                onChangeText={setCity}
+                editable={false}
+                onPress={() => setShowCityPicker(true)}
               />
             </View>
             <View style={{ flex: 1 }}>
+              <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign }]}>{t('edit.birth')}</Text>
               <GlassInput
                 icon="Calendar"
-                placeholder={isRTL ? 'سن' : 'Age'}
-                value={age}
-                onChangeText={setAge}
-                keyboardType="numeric"
+                placeholder={t('edit.birth')}
+                value={birth}
+                onChangeText={setBirth}
               />
             </View>
           </View>
@@ -238,11 +263,24 @@ export function PersonalInfoScreenComponent({
             </Text>
             <TactileSegmented
               options={genderOptions}
-              value={gender ?? 'male'}
+              value={gender ?? ''}
               onChange={(v) => setGender(v as Gender)}
             />
           </View>
 
+          {cityId && <GlassButton onPress={() => { setCityId(null); setCity(''); }}>{t('edit.clearCity')}</GlassButton>}
+          <GlassInput value={mbti} onChangeText={setMbti} placeholder={t('edit.personality')} />
+          <GlassInput value={mood} onChangeText={setMood} placeholder={t('edit.mood')} />
+          {links.map((link, index) => (
+            <View key={index} style={{ gap: spacing.sm }}>
+              <GlassInput value={link.platform} placeholder={t('edit.platform')}
+                onChangeText={platform => setLinks(prev => prev.map((v, i) => i === index ? { ...v, platform } : v))} />
+              <GlassInput value={link.url} placeholder={t('edit.url')} autoCapitalize="none"
+                onChangeText={url => setLinks(prev => prev.map((v, i) => i === index ? { ...v, url } : v))} />
+              <GlassButton onPress={() => setLinks(prev => prev.filter((_, i) => i !== index))}>{t('edit.remove')}</GlassButton>
+            </View>
+          ))}
+          {links.length < 10 && <GlassButton onPress={() => setLinks(prev => [...prev, { platform: '', url: '' }])}>{t('edit.add')}</GlassButton>}
           {/* Interests */}
           <View style={{ marginTop: spacing.sm }}>
             <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign }]}>
@@ -279,12 +317,22 @@ export function PersonalInfoScreenComponent({
           </View>
 
           <View style={{ marginTop: spacing.xl }}>
-            <GlassButton size="lg" fullWidth onPress={handleSave}>
+            <GlassButton size="lg" fullWidth disabled={isSaving} onPress={handleSave}>
               {isRTL ? 'ذخیره تغییرات' : 'Save Dossier Changes'}
             </GlassButton>
           </View>
         </View>
       </ScrollView>
+      <CityPickerSheet
+        open={showCityPicker}
+        selectedCityId={cityId}
+        onSelect={(selected: SelectedCity) => {
+          setCityId(selected.id);
+          setCity(selected.label);
+          locationService.rememberCityLabel(selected.id, selected.label);
+        }}
+        onClose={() => setShowCityPicker(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

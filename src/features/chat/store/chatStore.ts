@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
+import { messagingService, MessageTypeCode } from '../services/messagingService';
+import { mediaService, MediaUsageContext } from '@/src/services/media/mediaService';
+import { parseGrpcError } from '@/src/services/grpc';
 import type {
   ChatState,
   Message,
@@ -112,6 +115,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   hasMoreHistory: {},
   isLoadingNewer: {},
   hasMoreNewer: {},
+  historyCursorMap: {},
+  loadedConversations: {},
   typingUsers: {},
   userTypingStates: {},
 
@@ -618,12 +623,99 @@ export const useChatStore = create<ChatState>((set, get) => ({
       };
     });
 
-    // Simulate high-performance network pipeline with realistic lifecycle transitions
-    // Pipeline: SENDING -> SENT -> DELIVERED -> READ (or FAILED if test trigger)
-    const isFailureSimulation = text.trim() === '/fail';
+    // Dispatch through the backend gRPC messaging API and reflect the server result.
+    void (async () => {
+      try {
+        // Upload any non-location attachments first to obtain backend media asset IDs.
+        let uploadedAttachment:
+          | {
+              assetId: string;
+              fileName: string;
+              mimeType: string;
+              fileSizeBytes: bigint;
+              durationSeconds?: number;
+              width?: number;
+              height?: number;
+            }
+          | undefined;
+        const firstAttachment = attachments?.find((a) => a.type !== 'location');
+        if (firstAttachment?.url) {
+          const uploaded = await mediaService.uploadMedia({
+            uri: firstAttachment.url,
+            usageContext: MediaUsageContext.CHAT_ATTACHMENT,
+            mimeType: firstAttachment.mimeType,
+            fileName: firstAttachment.fileName,
+          });
+          uploadedAttachment = {
+            assetId: uploaded.asset.id,
+            fileName: firstAttachment.fileName || `${uploaded.asset.id}`,
+            mimeType: firstAttachment.mimeType || 'application/octet-stream',
+            fileSizeBytes: BigInt(firstAttachment.fileSize || 0),
+            durationSeconds: firstAttachment.duration,
+            width: firstAttachment.width,
+            height: firstAttachment.height,
+          };
+        }
 
-    registerConversationTimeout(conversationId, () => {
-      if (isFailureSimulation) {
+        const locationAttachment = attachments?.find((a) => a.type === 'location');
+        let messageType: number = MessageTypeCode.TEXT;
+        if (locationAttachment) messageType = MessageTypeCode.LOCATION;
+        else if (firstAttachment) {
+          const typeByAttachment: Record<string, number> = {
+            image: MessageTypeCode.IMAGE,
+            video: MessageTypeCode.VIDEO,
+            audio: MessageTypeCode.AUDIO,
+            document: MessageTypeCode.FILE,
+          };
+          messageType = typeByAttachment[firstAttachment.type] ?? MessageTypeCode.TEXT;
+        }
+
+        const serverId = await messagingService.sendMessage({
+          conversationId,
+          type: messageType,
+          contentText: text.trim() || undefined,
+          attachment: uploadedAttachment,
+          location:
+            locationAttachment &&
+            locationAttachment.latitude !== undefined &&
+            locationAttachment.longitude !== undefined
+              ? {
+                  latitude: locationAttachment.latitude,
+                  longitude: locationAttachment.longitude,
+                }
+              : undefined,
+          replyToMessageId: replyTo && !replyTo.isOptimistic ? replyTo.id : undefined,
+        });
+
+        set((state) => {
+          const current = state.messages[tempId];
+          if (!current) return state;
+
+          const updatedIds = (state.conversationMessageIds[conversationId] || []).map((id) =>
+            id === tempId ? serverId : id
+          );
+
+          const newMessages = { ...state.messages };
+          delete newMessages[tempId];
+          newMessages[serverId] = {
+            ...current,
+            id: serverId,
+            tempId,
+            status: 'SENT',
+            isOptimistic: false,
+            updatedAt: Date.now(),
+          };
+
+          return {
+            messages: newMessages,
+            conversationMessageIds: {
+              ...state.conversationMessageIds,
+              [conversationId]: updatedIds,
+            },
+          };
+        });
+      } catch (err) {
+        const parsed = parseGrpcError(err);
         set((state) => {
           const current = state.messages[tempId];
           if (!current) return state;
@@ -633,82 +725,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
               [tempId]: {
                 ...current,
                 status: 'FAILED',
-                error: 'Network timeout: packet lost during dispatch',
+                error: parsed.message,
                 updatedAt: Date.now(),
               },
             },
           };
         });
-        return;
       }
-
-      // Transition to SENT
-      const serverId = `srv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      set((state) => {
-        const current = state.messages[tempId];
-        if (!current) return state;
-
-        // Upgrade temp ID to permanent server ID while maintaining list order
-        const updatedIds = (state.conversationMessageIds[conversationId] || []).map((id) =>
-          id === tempId ? serverId : id
-        );
-
-        const newMessages = { ...state.messages };
-        delete newMessages[tempId];
-        newMessages[serverId] = {
-          ...current,
-          id: serverId,
-          tempId,
-          status: 'SENT',
-          isOptimistic: false,
-          updatedAt: Date.now(),
-        };
-
-        return {
-          messages: newMessages,
-          conversationMessageIds: {
-            ...state.conversationMessageIds,
-            [conversationId]: updatedIds,
-          },
-        };
-      });
-
-      // After 600ms transition to DELIVERED
-      registerConversationTimeout(conversationId, () => {
-        set((state) => {
-          const current = state.messages[serverId];
-          if (!current || current.status === 'FAILED') return state;
-          return {
-            messages: {
-              ...state.messages,
-              [serverId]: {
-                ...current,
-                status: 'DELIVERED',
-                updatedAt: Date.now(),
-              },
-            },
-          };
-        });
-      }, 600);
-
-      // After 1400ms transition to READ
-      registerConversationTimeout(conversationId, () => {
-        set((state) => {
-          const current = state.messages[serverId];
-          if (!current || current.status === 'FAILED') return state;
-          return {
-            messages: {
-              ...state.messages,
-              [serverId]: {
-                ...current,
-                status: 'READ',
-                updatedAt: Date.now(),
-              },
-            },
-          };
-        });
-      }, 1400);
-    }, 280);
+    })();
 
     return tempId;
   },
@@ -942,6 +966,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         editingMessage: state.editingMessage?.id === messageId ? null : state.editingMessage,
       };
     });
+    if (!messageId.startsWith('temp_')) {
+      messagingService.deleteMessage(messageId).catch(() => {});
+    }
   },
 
   deleteMessagesBatch: (conversationId: string, messageIds: string[]) => {
@@ -989,6 +1016,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         editingMessage: state.editingMessage?.id === messageId ? null : state.editingMessage,
       };
     });
+    if (!messageId.startsWith('temp_')) {
+      messagingService.editMessage({ messageId, newContentText: newText.trim() }).catch(() => {});
+    }
   },
 
   setEditingMessage: (message: Message | null) => {
@@ -1302,95 +1332,121 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
   },
 
+  loadConversationMessages: async (conversationId: string, currentUserId: string): Promise<void> => {
+    if (!conversationId) return;
+    if (get().loadedConversations[conversationId]) return;
+    set((s) => ({
+      isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: true },
+    }));
+    try {
+      const res = await messagingService.getConversationMessages({
+        conversationId,
+        currentUserId,
+        pageSize: 30,
+      });
+      // Backend returns messages oldest-first; the chat UI stores newest-first.
+      const ordered = [...res.items].sort((a, b) => b.createdAt - a.createdAt);
+      const newMessages = { ...get().messages };
+      const ids: string[] = [];
+      ordered.forEach((msg) => {
+        newMessages[msg.id] = msg;
+        ids.push(msg.id);
+      });
+      set((s) => ({
+        messages: newMessages,
+        conversationMessageIds: {
+          ...s.conversationMessageIds,
+          [conversationId]: ids,
+        },
+        historyCursorMap: { ...s.historyCursorMap, [conversationId]: res.nextCursor },
+        hasMoreHistory: { ...s.hasMoreHistory, [conversationId]: res.hasMore },
+        hasMoreNewer: { ...s.hasMoreNewer, [conversationId]: false },
+        loadedConversations: { ...s.loadedConversations, [conversationId]: true },
+      }));
+    } finally {
+      set((s) => ({
+        isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: false },
+      }));
+    }
+  },
+
+  refreshConversationMessages: async (conversationId: string, currentUserId: string): Promise<void> => {
+    if (!conversationId || get().isLoadingHistory[conversationId]) return;
+    set((state) => ({ isLoadingHistory: { ...state.isLoadingHistory, [conversationId]: true } }));
+    try {
+      const res = await messagingService.getConversationMessages({ conversationId, currentUserId, pageSize: 30 });
+      const ordered = [...res.items].sort((a, b) => b.createdAt - a.createdAt);
+      set((state) => {
+        const messages = { ...state.messages };
+        ordered.forEach((message) => { messages[message.id] = message; });
+        const existingIds = state.conversationMessageIds[conversationId] || [];
+        const latestIds = ordered.map((message) => message.id);
+        return {
+          messages,
+          conversationMessageIds: {
+            ...state.conversationMessageIds,
+            [conversationId]: [...latestIds, ...existingIds.filter((id) => !latestIds.includes(id))],
+          },
+          historyCursorMap: { ...state.historyCursorMap, [conversationId]: res.nextCursor },
+          hasMoreHistory: { ...state.hasMoreHistory, [conversationId]: res.hasMore },
+          loadedConversations: { ...state.loadedConversations, [conversationId]: true },
+        };
+      });
+    } finally {
+      set((state) => ({ isLoadingHistory: { ...state.isLoadingHistory, [conversationId]: false } }));
+    }
+  },
+
   loadHistoricalMessages: async (conversationId: string, limit: number = 20): Promise<number> => {
     const state = get();
     if (state.isLoadingHistory[conversationId]) return 0;
     if (state.hasMoreHistory[conversationId] === false) return 0;
+    const cursor = state.historyCursorMap[conversationId];
+    if (!cursor) return 0;
 
     set((s) => ({
       isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: true },
     }));
 
-    // Realistic network delay
-    await new Promise((resolve) => setTimeout(resolve, 350));
-
-    const currentIds = get().conversationMessageIds[conversationId] || [];
-    const oldestMessage = currentIds.length > 0 ? get().messages[currentIds[currentIds.length - 1]] : null;
-    const baseTime = oldestMessage ? oldestMessage.createdAt - 1000 * 60 * 15 : Date.now() - 1000 * 60 * 60 * 24;
-
-    // Generate historical mock messages for testing pagination
-    const historicalMessages: Message[] = [];
-    const historicalIds: string[] = [];
-    const totalToGenerate = Math.min(limit, 15);
-
-    const partnerAuthor: Author = {
-      id: 'partner_user',
-      name: 'Alex Rivers',
-      username: 'alex_rivers',
-      avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
-      isOnline: true,
-      isVerified: true,
-    };
-
-    const mockTexts = [
-      'Did you get a chance to review the design spec?',
-      'Yes, the animations look silky smooth!',
-      'We verified the 120 FPS frame rate on ProMotion.',
-      'FlashList view recycling works without any state leaks.',
-      'Check out this architecture diagram when you can.',
-      'Zero layout shifts when prepending historical items.',
-      'Keyboard tracking with worklets is rock solid!',
-    ];
-
-    for (let i = 0; i < totalToGenerate; i++) {
-      const msgId = `hist_${conversationId}_${currentIds.length + i + 1}`;
-      const isMe = i % 2 === 0;
-      const msgTime = baseTime - i * 1000 * 60 * 10;
-      const text = mockTexts[i % mockTexts.length];
-
-      const historicalMsg: Message = {
-        id: msgId,
+    try {
+      const res = await messagingService.getConversationMessages({
         conversationId,
-        senderId: isMe ? CURRENT_USER.id : partnerAuthor.id,
-        sender: isMe ? CURRENT_USER : partnerAuthor,
-        text,
-        status: 'READ',
-        createdAt: msgTime,
-        updatedAt: msgTime,
-        reactions: i % 3 === 0 ? { '👍': ['partner_user'] } : {},
-      };
-
-      historicalMessages.push(historicalMsg);
-      historicalIds.push(msgId);
-    }
-
-    set((s) => {
-      const newMessages = { ...s.messages };
-      historicalMessages.forEach((msg) => {
-        newMessages[msg.id] = msg;
+        cursor,
+        pageSize: limit,
+        currentUserId: state.currentUser?.id || CURRENT_USER.id,
       });
 
-      const updatedIds = [...(s.conversationMessageIds[conversationId] || []), ...historicalIds];
+      const ordered = [...res.items].sort((a, b) => b.createdAt - a.createdAt);
+      const newMessages = { ...get().messages };
+      const newIds: string[] = [];
+      ordered.forEach((msg) => {
+        newMessages[msg.id] = msg;
+        newIds.push(msg.id);
+      });
 
-      return {
-        messages: newMessages,
-        conversationMessageIds: {
-          ...s.conversationMessageIds,
-          [conversationId]: updatedIds,
-        },
-        isLoadingHistory: {
-          ...s.isLoadingHistory,
-          [conversationId]: false,
-        },
-        hasMoreHistory: {
-          ...s.hasMoreHistory,
-          // Limit total history to 60 items for realistic demo boundary
-          [conversationId]: updatedIds.length < 60,
-        },
-      };
-    });
+      set((s) => {
+        const existingIds = s.conversationMessageIds[conversationId] || [];
+        const filteredNew = newIds.filter((id) => !existingIds.includes(id));
+        return {
+          messages: newMessages,
+          conversationMessageIds: {
+            ...s.conversationMessageIds,
+            [conversationId]: [...existingIds, ...filteredNew],
+          },
+          historyCursorMap: { ...s.historyCursorMap, [conversationId]: res.nextCursor },
+          isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: false },
+          hasMoreHistory: { ...s.hasMoreHistory, [conversationId]: res.hasMore },
+        };
+      });
 
-    return historicalMessages.length;
+      return ordered.length;
+    } catch {
+      set((s) => ({
+        isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: false },
+        hasMoreHistory: { ...s.hasMoreHistory, [conversationId]: false },
+      }));
+      return 0;
+    }
   },
 
 
@@ -1443,13 +1499,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   markConversationAsRead: (conversationId: string) => {
+    const ids = get().conversationMessageIds[conversationId] || [];
+    const latestIncoming = ids
+      .map((id) => get().messages[id])
+      .find((msg) => msg && msg.senderId !== (get().currentUser?.id || CURRENT_USER.id) && !msg.isOptimistic);
+
     set((state) => {
       const myId = state.currentUser?.id || CURRENT_USER.id;
-      const ids = state.conversationMessageIds[conversationId] || [];
+      const msgIds = state.conversationMessageIds[conversationId] || [];
       let hasChanges = false;
       const updatedMessages = { ...state.messages };
 
-      ids.forEach((id) => {
+      msgIds.forEach((id) => {
         const msg = updatedMessages[id];
         if (msg && msg.senderId !== myId && msg.status !== 'READ') {
           updatedMessages[id] = { ...msg, status: 'READ', updatedAt: Date.now() };
@@ -1460,6 +1521,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (!hasChanges) return state;
       return { messages: updatedMessages };
     });
+
+    if (latestIncoming) {
+      messagingService
+        .markAsRead({ conversationId, lastReadMessageId: latestIncoming.id })
+        .catch(() => {});
+    }
   },
 
   clearConversation: (conversationId: string) => {

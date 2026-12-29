@@ -8,6 +8,11 @@ import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 
+export interface DiscoverCityOption {
+  id: string;
+  label: string;
+}
+
 export interface DiscoverFilterSheetProps {
   open: boolean;
   onClose: () => void;
@@ -17,7 +22,7 @@ export interface DiscoverFilterSheetProps {
   onChangeCity: (city: string) => void;
   premiumOnly: boolean;
   onChangePremiumOnly: (val: boolean) => void;
-  cities: string[];
+  cities: DiscoverCityOption[];
   onReset: () => void;
 }
 
@@ -85,11 +90,11 @@ export function DiscoverFilterSheetComponent({
             </GlassChip>
             {cities.map((c) => (
               <GlassChip
-                key={c}
-                active={cityFilter === c}
-                onPress={() => onChangeCity(c)}
+                key={c.id}
+                active={cityFilter === c.id}
+                onPress={() => onChangeCity(c.id)}
               >
-                {c}
+                {c.label}
               </GlassChip>
             ))}
           </View>

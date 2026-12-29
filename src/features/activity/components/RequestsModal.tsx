@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { GlassCard, GlassAvatar, GlassButton, GlassEmpty, GlassBadgeIcon } from '@/src/components/glass';
 import { GlassSheet } from '@/src/components/common';
 import { getIcon } from '@/src/lib/icons';
@@ -11,6 +11,7 @@ export function RequestsModalComponent({
   open,
   onClose,
   requests,
+  isLoading = false,
   onAccept,
   onReject,
   onOpenProfile,
@@ -18,6 +19,7 @@ export function RequestsModalComponent({
   open: boolean;
   onClose: () => void;
   requests: GroupRequest[];
+  isLoading?: boolean;
   onAccept: (reqId: string, name: string, groupTitle: string) => void;
   onReject: (reqId: string) => void;
   onOpenProfile?: (userId: string) => void;
@@ -36,7 +38,11 @@ export function RequestsModalComponent({
   return (
     <GlassSheet open={open} onClose={onClose} title={t('activity.pendingRequestsTitle')}>
       <View style={{ gap: 12 }}>
-        {requests.length === 0 ? (
+        {isLoading ? (
+          <View style={{ paddingVertical: 32, alignItems: 'center' }}>
+            <ActivityIndicator size="small" color={colors.brandPink} />
+          </View>
+        ) : requests.length === 0 ? (
           <GlassEmpty
             icon="UserCheck"
             title={t('activity.allCaughtUp')}

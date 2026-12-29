@@ -11,11 +11,13 @@ export function EkipMembersSection({
   memberCount,
   maxMembers,
   onOpenProfile,
+  canViewMembers = true,
 }: {
   members: GroupMember[];
   memberCount: number;
   maxMembers: number | null;
   onOpenProfile: (userId: string) => void;
+  canViewMembers?: boolean;
 }) {
   const { colors } = useTheme();
   const { isRTL } = useI18n();
@@ -37,11 +39,18 @@ export function EkipMembersSection({
         </Text>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 12, paddingVertical: 4, flexDirection: isRTL ? 'row-reverse' : 'row' }}
-      >
+      {!canViewMembers ? (
+        <Text style={[styles.spots, { color: colors.textTertiary }]}>
+          {isRTL
+            ? 'اعضای این اکیپ به‌صورت خصوصی نمایش داده می‌شوند.'
+            : 'Members of this Ekip are private.'}
+        </Text>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 12, paddingVertical: 4, flexDirection: isRTL ? 'row-reverse' : 'row' }}
+        >
         {activeMembers.map((m) => {
           const profile = m.profile;
           if (!profile) return null;
@@ -68,7 +77,8 @@ export function EkipMembersSection({
             </TouchableOpacity>
           );
         })}
-      </ScrollView>
+        </ScrollView>
+      )}
     </GlassCard>
   );
 }

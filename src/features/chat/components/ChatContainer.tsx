@@ -17,7 +17,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardGestureArea } from 'react-native-keyboard-controller';
 import { LinearGradient } from 'expo-linear-gradient';
-import { demoMessages } from '../../../lib/demoData';
+import { useAuthStore } from '@/src/store/authStore';
 import { useI18n } from '../../../lib/i18n';
 
 import { useOptimisticMessages } from '../hooks/useOptimisticMessages';
@@ -57,125 +57,6 @@ export interface ChatContainerProps {
   headerComponent?: React.ReactNode;
 }
 
-function getInitialConversationMessages(
-  conversationId: string,
-  isGroupChat: boolean,
-  currentUserId: string,
-  currentUserAuthor: Author
-): Message[] {
-  const rawList = (demoMessages as Record<string, any[]>)[conversationId] || [];
-  const baseTime = Date.now() - 1000 * 60 * 30;
-
-  const partnerUser: Author = {
-    id: isGroupChat ? 'group_partner' : 'partner_user',
-    name: isGroupChat ? 'Design Core' : 'Alex Rivers',
-    username: 'alex_rivers',
-    avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
-    isOnline: true,
-    isVerified: true,
-  };
-
-  const mappedDemo: Message[] = rawList.map((m, idx) => {
-    const isMe = m.sender_id === 'me' || m.sender_id === currentUserId;
-    const author: Author = isMe
-      ? currentUserAuthor
-      : {
-          id: m.sender_id,
-          name: m.sender ? `${m.sender.first_name || ''} ${m.sender.last_name || ''}`.trim() : partnerUser.name,
-          username: m.sender?.username || m.sender_id,
-          avatarUrl: m.sender?.avatar_url || partnerUser.avatarUrl,
-          isOnline: !!m.sender?.is_online,
-          isVerified: !!m.sender?.is_verified,
-        };
-    return {
-      id: m.id,
-      conversationId,
-      senderId: author.id,
-      sender: author,
-      text: m.body,
-      status: (m.read_at ? 'READ' : 'DELIVERED') as any,
-      createdAt: m.created_at ? new Date(m.created_at).getTime() : baseTime + idx * 60000,
-      updatedAt: m.created_at ? new Date(m.created_at).getTime() : baseTime + idx * 60000,
-      attachments: m.media_url ? [{ id: `att_${m.id}`, type: 'image', url: m.media_url }] : undefined,
-      reactions: {},
-    };
-  });
-
-  const now = Date.now();
-  const featureSeed: Message[] = [
-    {
-      id: `seed_${conversationId}_voice`,
-      conversationId,
-      senderId: partnerUser.id,
-      sender: partnerUser,
-      text: '',
-      status: 'READ',
-      createdAt: now - 1000 * 60 * 8,
-      attachments: [
-        {
-          id: `att_${conversationId}_voice`,
-          type: 'audio',
-          url: 'voice_note_1.m4a',
-          duration: 22,
-          fileName: 'Voice note (0:22)',
-          waveform: [
-            0.2, 0.4, 0.7, 0.9, 0.6, 0.3, 0.5, 0.8, 1.0, 0.85, 0.5, 0.3,
-            0.6, 0.75, 0.95, 0.65, 0.4, 0.55, 0.8, 0.7, 0.45, 0.3, 0.2,
-          ],
-        },
-      ],
-    },
-    {
-      id: `seed_${conversationId}_rich`,
-      conversationId,
-      senderId: partnerUser.id,
-      sender: partnerUser,
-      text: 'موتور گفتگوی فوق‌سریع با پشتیبانی از **متن برجسته**، `کد برنامه` و ||متن محرمانه پوشیده شده با افکت اسپویلر|| فعال شد!',
-      status: 'READ',
-      createdAt: now - 1000 * 60 * 5,
-      reactions: { '❤️': [currentUserId] },
-    },
-    {
-      id: `seed_${conversationId}_photos`,
-      conversationId,
-      senderId: partnerUser.id,
-      sender: partnerUser,
-      text: 'پیش‌نمایش گالری تصاویر چندگانه با افکت لایت‌باکس:',
-      status: 'READ',
-      createdAt: now - 1000 * 60 * 3,
-      attachments: [
-        {
-          id: `att_${conversationId}_p1`,
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600',
-          width: 600,
-          height: 400,
-          fileName: 'architecture_diagram.jpg',
-        },
-        {
-          id: `att_${conversationId}_p2`,
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600',
-          width: 600,
-          height: 400,
-          fileName: 'preview_landscape.jpg',
-        },
-      ],
-    },
-    {
-      id: `seed_${conversationId}_reply`,
-      conversationId,
-      senderId: currentUserId,
-      sender: currentUserAuthor,
-      text: 'برای پاسخ نقل‌قول (Quote-Reply) کافیست هر پیام را به سمت چپ یا راست بکشید.',
-      status: 'DELIVERED',
-      createdAt: now - 1000 * 60 * 1,
-    },
-  ];
-
-  return mappedDemo.length > 0 ? [...mappedDemo, ...featureSeed] : featureSeed;
-}
-
 function ChatContent({
   conversationId,
   isGroupChat = false,
@@ -186,6 +67,7 @@ function ChatContent({
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(0, insets.bottom - 4);
   const { t } = useI18n();
+  const me = useAuthStore((s) => s.me);
 
   const storeBackgroundUri = useChatCustomBackgroundUri();
   const effectiveBackgroundUri = (customBackgroundUri || storeBackgroundUri || '').trim();
@@ -193,36 +75,39 @@ function ChatContent({
 
   const currentUserAuthor: Author = useMemo(
     () => ({
-      id: currentUserId,
-      name: currentUserId === 'me' ? 'Me' : 'You',
-      username: currentUserId,
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+      id: me.id || currentUserId,
+      name: `${me.first_name} ${me.last_name}`.trim() || me.username || 'Me',
+      username: me.username || currentUserId,
+      avatarUrl: me.avatar_url ?? undefined,
       isOnline: true,
-      isVerified: true,
+      isVerified: me.is_verified,
     }),
-    [currentUserId]
+    [me, currentUserId]
   );
 
   const setCurrentUser = useChatStore((state) => state.setCurrentUser);
+  const setActiveConversation = useChatStore((state) => state.setActiveConversation);
   useEffect(() => {
     setCurrentUser(currentUserAuthor);
   }, [currentUserAuthor, setCurrentUser]);
 
-  // Seed conversation messages in useEffect so it doesn't trigger synchronous store updates and double re-renders during Frame 1 on iOS
+  useEffect(() => {
+    setActiveConversation(conversationId);
+    return () => setActiveConversation(null);
+  }, [conversationId, setActiveConversation]);
+
+  // Load real conversation messages from the backend on mount.
   useEffect(() => {
     const isCleared = useChatStore.getState().clearedConversations[conversationId];
     if (isCleared) return;
-    const existingIds = useChatStore.getState().conversationMessageIds[conversationId];
-    if (!existingIds || existingIds.length === 0) {
-      const initialSeed = getInitialConversationMessages(
-        conversationId,
-        isGroupChat,
-        currentUserId,
-        currentUserAuthor
-      );
-      useChatStore.getState().seedConversation(conversationId, initialSeed);
+    const alreadyLoaded = useChatStore.getState().loadedConversations[conversationId];
+    if (!alreadyLoaded) {
+      void useChatStore
+        .getState()
+        .loadConversationMessages(conversationId, currentUserAuthor.id)
+        .catch(() => {});
     }
-  }, [conversationId, isGroupChat, currentUserId, currentUserAuthor]);
+  }, [conversationId, currentUserAuthor.id]);
 
   const {
     messageIds,

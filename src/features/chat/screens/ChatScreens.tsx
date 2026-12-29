@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppData } from '@/src/lib/appData';
+import { useConversationStore } from '@/src/store/conversationStore';
 import { ChatContainer } from '../components/ChatContainer';
 import { GlassEmpty } from '@/src/components/glass';
 import { ChatListItem } from '../components/ChatListItem';
@@ -41,7 +42,14 @@ export function ChatListScreenComponent({
 }) {
   const insets = useSafeAreaInsets();
   const { conversations } = useAppData();
+  const fetchConversations = useConversationStore((s) => s.fetchConversations);
+  const fetchMoreConversations = useConversationStore((s) => s.fetchMoreConversations);
+  const storeHasMore = useConversationStore((s) => s.hasMore);
   const { t } = useI18n();
+
+  useEffect(() => {
+    fetchConversations().catch(() => {});
+  }, [fetchConversations]);
 
   const flatListRef = useRef<FlatList<Conversation>>(null);
   const initialOffset = useMemo(
@@ -88,6 +96,10 @@ export function ChatListScreenComponent({
     ),
     [onSelectConversation]
   );
+
+  const handleEndReached = useCallback(() => {
+    if (storeHasMore) fetchMoreConversations().catch(() => {});
+  }, [storeHasMore, fetchMoreConversations]);
 
   const contentContainerStyle = useMemo(
     () => [
@@ -141,6 +153,8 @@ export function ChatListScreenComponent({
         windowSize={5}
         removeClippedSubviews={Platform.OS === 'android'}
         ListEmptyComponent={emptyComponent}
+        onEndReached={handleEndReached}
+        onEndReachedThreshold={0.4}
       />
     </View>
   );

@@ -11,13 +11,15 @@ import {
   type NativeScrollEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppData } from '@/src/lib/appData';
 import { NotificationFilterTabs } from '../components/NotificationFilterTabs';
 import { NotificationItem } from '../components/NotificationItem';
 import { GlassEmpty } from '@/src/components/glass';
 import { useI18n } from '@/src/lib/i18n';
+import { useToast } from '@/src/lib/ToastContext';
 import { spacing, sharedStyles } from '@/src/lib/theme';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import { useNotificationStore } from '@/src/store/notificationStore';
 
 export function NotificationsScreenComponent({
   onBack,
@@ -31,9 +33,22 @@ export function NotificationsScreenComponent({
   onScrollOffsetChange?: (offset: number) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const { notifications, markNotificationRead, markAllNotificationsRead } = useAppData();
-  const { isRTL } = useI18n();
+  const notifications = useNotificationStore((s) => s.notifications);
+  const hasMore = useNotificationStore((s) => s.hasMore);
+  const isLoading = useNotificationStore((s) => s.isLoading);
+  const fetchNotifications = useNotificationStore((s) => s.fetchNotifications);
+  const fetchMoreNotifications = useNotificationStore((s) => s.fetchMoreNotifications);
+  const markNotificationRead = useNotificationStore((s) => s.markNotificationRead);
+  const markAllNotificationsRead = useNotificationStore((s) => s.markAllNotificationsRead);
+  const { isRTL, language } = useI18n();
+  const { showToast } = useToast();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+
+  useEffect(() => {
+    fetchNotifications({ unreadOnly: false }).catch((err) => {
+      showToast(parseGrpcError(err, language).message, 'error');
+    });
+  }, [fetchNotifications, language, showToast]);
 
   const scrollRef = useRef<any>(null);
   const initialOffset = useMemo(
@@ -44,8 +59,13 @@ export function NotificationsScreenComponent({
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       onScrollOffsetChange?.(e.nativeEvent.contentOffset.y);
+      const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+      const atBottom = contentOffset.y + layoutMeasurement.height >= contentSize.height - 120;
+      if (atBottom && hasMore && !isLoading) {
+        fetchMoreNotifications().catch(() => {});
+      }
     },
-    [onScrollOffsetChange]
+    [onScrollOffsetChange, hasMore, isLoading, fetchMoreNotifications]
   );
 
   useEffect(() => {
@@ -78,8 +98,8 @@ export function NotificationsScreenComponent({
   const handleItemPress = useCallback(
     (n: (typeof notifications)[0]) => {
       markNotificationRead(n.id);
-      if (n.type === 'chat' && onOpenConversation) {
-        onOpenConversation('c1');
+      if (n.type === 'chat' && onOpenConversation && n.id) {
+        onOpenConversation(n.id);
       }
     },
     [markNotificationRead, onOpenConversation]

@@ -1,10 +1,16 @@
+import { Code } from '@connectrpc/connect';
 import { create } from 'zustand';
 import { authService } from '../features/auth/services/authService';
-import { parseGrpcError, sessionStorage, setAuthLifecycleHandlers } from '../services/grpc';
+import { grpcClients, parseGrpcError, sessionStorage, setAuthLifecycleHandlers } from '../services/grpc';
 import { storageService } from '../services/storage/storageService';
+import { useNotificationStore } from './notificationStore';
+import { useConversationStore } from './conversationStore';
+import { useUserStore } from './userStore';
+import { useEkipStore } from './ekipStore';
 import type { Profile } from '../types/database';
 
 const ONBOARDED_KEY = 'ekip.auth.onboarded';
+const onboardingKey = (userId: string) => `${ONBOARDED_KEY}.${userId}`;
 const PROFILE_CACHE_KEY = 'ekip.auth.profile_cache';
 
 export const EMPTY_PROFILE: Profile = {
@@ -17,6 +23,7 @@ export const EMPTY_PROFILE: Profile = {
   gender: null,
   age: null,
   city: null,
+  city_id: null,
   job: null,
   bio: null,
   avatar_url: null,
@@ -99,7 +106,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           return;
         }
 
-        const isOnboarded = onboardedRaw !== '0';
+        const saved = await storageService.getSecureItem(onboardingKey(session.userId));
+        const isOnboarded = (saved ?? (cachedProfile?.id === session.userId ? onboardedRaw : null)) === '1';
+        if (saved === null && isOnboarded) {
+          await storageService.setSecureItem(onboardingKey(session.userId), '1');
+        }
 
         try {
           const profile = await authService.fetchProfile(session.userId);
@@ -107,18 +118,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           set({
             me: profile,
             isAuthenticated: true,
-            isOnboarded,
+            isOnboarded: profile.has_completed_tour ?? isOnboarded,
             isHydrated: true,
           });
+          useNotificationStore.getState().fetchUnreadCount().catch(() => {});
+          useConversationStore.getState().fetchConversations().catch(() => {});
         } catch (err) {
           const parsed = parseGrpcError(err);
-          if (!parsed.isUnauthenticated && parsed.isNetworkError && cachedProfile?.id === session.userId) {
+          const temporary = parsed.isNetworkError || parsed.code === Code.Internal ||
+            parsed.code === Code.ResourceExhausted || parsed.code === Code.Canceled;
+          if (temporary && cachedProfile?.id === session.userId && sessionStorage.getCachedSession()?.sessionId === session.sessionId) {
             set({
               me: cachedProfile,
               isAuthenticated: true,
-              isOnboarded,
+              isOnboarded: cachedProfile.has_completed_tour ?? isOnboarded,
               isHydrated: true,
             });
+            return;
+          }
+
+          if (temporary) {
+            set({ me: EMPTY_PROFILE, isAuthenticated: false, isOnboarded: false, isHydrated: true });
             return;
           }
 
@@ -143,11 +163,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   completeAuth: async (profile, options) => {
     const isNewUser = options?.isNewUser ?? false;
-    const isOnboarded = !isNewUser;
+    const isOnboarded = profile.has_completed_tour ?? (!isNewUser && (await storageService.getSecureItem(onboardingKey(profile.id))) === '1');
 
     await Promise.all([
       storageService.setSecureJSON(PROFILE_CACHE_KEY, profile),
-      storageService.setSecureItem(ONBOARDED_KEY, isOnboarded ? '1' : '0'),
+      storageService.setSecureItem(onboardingKey(profile.id), isOnboarded ? '1' : '0'),
     ]);
 
     set({
@@ -156,10 +176,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isOnboarded,
       isHydrated: true,
     });
+    useNotificationStore.getState().fetchUnreadCount().catch(() => {});
+    useConversationStore.getState().fetchConversations().catch(() => {});
   },
 
   completeOnboarding: async () => {
-    await storageService.setSecureItem(ONBOARDED_KEY, '1');
+    await grpcClients.user.completeOnboarding({});
+    get().updateMe({ has_completed_tour: true });
+    await storageService.setSecureItem(onboardingKey(get().me.id), '1');
     set({ isOnboarded: true });
   },
 
@@ -169,6 +193,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       storageService.removeSecureItem(PROFILE_CACHE_KEY),
       storageService.removeSecureItem(ONBOARDED_KEY),
     ]);
+    useNotificationStore.getState().resetNotifications();
+    useConversationStore.getState().resetConversations();
+    useUserStore.getState().resetUser();
+    useEkipStore.getState().resetEkip();
     set({
       me: EMPTY_PROFILE,
       isAuthenticated: false,
@@ -182,6 +210,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       storageService.removeSecureItem(PROFILE_CACHE_KEY),
       storageService.removeSecureItem(ONBOARDED_KEY),
     ]);
+    useNotificationStore.getState().resetNotifications();
+    useConversationStore.getState().resetConversations();
+    useUserStore.getState().resetUser();
+    useEkipStore.getState().resetEkip();
     set({
       me: EMPTY_PROFILE,
       isAuthenticated: false,

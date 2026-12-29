@@ -22,6 +22,7 @@ import { useTheme, brandColors, spacing, radii, sharedStyles } from '@/src/lib/t
 import { useI18n, LANGUAGES } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { billingService, type MySubscription } from '../services/billingService';
 
 const Moon = getIcon('Moon');
 const Sun = getIcon('Sun');
@@ -61,6 +62,31 @@ export function SettingsScreenComponent({
   const [showLanguageSheet, setShowLanguageSheet] = useState(false);
   const [showPremiumSheet, setShowPremiumSheet] = useState(false);
   const [crashTrigger, setCrashTrigger] = useState(false);
+  const [subscription, setSubscription] = useState<MySubscription | null>(null);
+  const [subscriptionLoaded, setSubscriptionLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void billingService.getMySubscription().then((result) => {
+      if (!cancelled) setSubscription(result);
+    }).catch(() => {
+      if (!cancelled) setSubscription(null);
+    }).finally(() => {
+      if (!cancelled) setSubscriptionLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const hasActiveSubscription = Boolean(subscription?.has_subscription && subscription.is_active);
+  const subscriptionTitle = !subscriptionLoaded
+    ? t('settings.subscriptionLoading')
+    : subscription
+      ? hasActiveSubscription
+        ? subscription.plan_title || subscription.plan_code || t('settings.plusTitle')
+        : t('settings.freePlan')
+      : t('settings.subscriptionUnavailable');
 
   if (crashTrigger) {
     setCrashTrigger(false);
@@ -143,10 +169,10 @@ export function SettingsScreenComponent({
             </View>
             <View style={[{ flex: 1 }, textSpacing]}>
               <Text style={[styles.plusTitle, { color: colors.textPrimary, textAlign }]}>
-                {t('settings.plusTitle')}
+                {subscriptionTitle}
               </Text>
               <Text style={[styles.plusSub, { color: colors.textSecondary, textAlign }]}>
-                {t('settings.plusSub')}
+                {hasActiveSubscription ? t('settings.plusSub') : t('settings.freePlanSub')}
               </Text>
             </View>
             <ChevronIcon size={18} color={colors.textTertiary} />
@@ -413,9 +439,9 @@ export function SettingsScreenComponent({
               textAlign,
             }}
           >
-            {isRTL
-              ? 'اشتراک ویژه اکیپ‌پلاس شما فعال است و به تمامی امکانات پیشرفته، اولویت نمایش و استایل‌های اختصاصی دسترسی دارید.'
-              : 'Your Tier-1 Operational Plus clearance is active with unrestricted radar access, biometric prioritization, and custom holographic styles.'}
+            {hasActiveSubscription
+              ? t('settings.plusSub')
+              : t('settings.freePlanSub')}
           </Text>
           <GlassButton
             fullWidth

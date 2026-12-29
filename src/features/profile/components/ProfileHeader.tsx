@@ -476,22 +476,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 136,
     overflow: 'visible',
-    ...(Platform.OS === 'ios'
-      ? {
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 8 },
-          shadowOpacity: 0.35,
-          shadowRadius: 12,
-        }
-      : Platform.OS === 'android'
-      ? { elevation: 0 }
-      : {
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 8 },
-          shadowOpacity: 0.35,
-          shadowRadius: 12,
-          elevation: 12,
-        }),
     zIndex: 950,
   },
 });

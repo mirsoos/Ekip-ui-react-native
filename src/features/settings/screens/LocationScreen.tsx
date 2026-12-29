@@ -14,12 +14,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppData } from '@/src/lib/appData';
 import { GlassCard, GlassButton, LiquidGlassToggle } from '@/src/components/glass';
 import { GlassSheet } from '@/src/components/common';
-import { cities } from '@/src/lib/demoData';
 import { getIcon } from '@/src/lib/icons';
 import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { parseGrpcError } from '@/src/services/grpc';
+import { locationService } from '@/src/services/location/locationService';
+import { profileService } from '@/src/features/profile/services/profileService';
 
 interface LocationScreenProps {
   onBack: () => void;
@@ -40,10 +42,12 @@ const Trash = getIcon('Trash');
 
 export function LocationScreen({ onBack }: LocationScreenProps) {
   const insets = useSafeAreaInsets();
-  const { me, updateMe, addNotification } = useAppData();
+  const { me, updateMe } = useAppData();
   const { colors } = useTheme();
-  const { isRTL } = useI18n();
+  const { isRTL, language } = useI18n();
   const { showToast } = useToast();
+
+  const [cityOptions, setCityOptions] = useState<{ id: string; label: string }[]>([]);
 
   const initialPlaces: SavedPlace[] = isRTL
     ? [
@@ -57,11 +61,39 @@ export function LocationScreen({ onBack }: LocationScreenProps) {
         { id: 'p3', name: 'Favorite Cafe', address: 'Enghelab St, Fekri Boardgame Cafe', category: 'favorite' },
       ];
 
-  const [selectedCity, setSelectedCity] = useState(me.city || cities[0]);
+  const [selectedCity, setSelectedCity] = useState(me.city || '');
+  const [selectedCityId, setSelectedCityId] = useState<string | null>(me.city_id ?? null);
   const [discoveryRadius, setDiscoveryRadius] = useState<number>(15);
   const [backgroundRadar, setBackgroundRadar] = useState(true);
   const [spotlightMyCity, setSpotlightMyCity] = useState(true);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>(initialPlaces);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const countries = await locationService.getActiveCountries();
+        const preferred = countries.find((c) => c.isoCode.toUpperCase() === 'IR') ?? countries[0];
+        if (!preferred) return;
+        const res = await locationService.searchCities({ countryId: preferred.id, pageSize: 30 });
+        if (cancelled) return;
+        const mapped = res.items.map((item) => ({
+          id: item.id,
+          label: (isRTL ? item.nativeName || item.englishName : item.englishName || item.nativeName) || '',
+        }));
+        setCityOptions(mapped);
+        for (const item of res.items) {
+          const label = item.nativeName || item.englishName;
+          if (label) locationService.rememberCityLabel(item.id, label);
+        }
+      } catch {
+        // City list is optional; the radar card still renders.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isRTL]);
 
   const [showAddPlaceModal, setShowAddPlaceModal] = useState(false);
   const [newPlaceName, setNewPlaceName] = useState('');
@@ -81,20 +113,27 @@ export function LocationScreen({ onBack }: LocationScreenProps) {
     };
   }, [onBack, showAddPlaceModal]);
 
-  const handleCityChange = (city: string) => {
-    setSelectedCity(city);
-    updateMe({ city });
-    showToast(
-      isRTL ? `منطقه رادار به «${city}» تغییر یافت` : `Primary discovery city updated to ${city}`
-    );
-    addNotification({
-      type: 'system',
-      title: isRTL ? 'منطقه عملیاتی به‌روزرسانی شد' : 'Operational Sector Changed',
-      body: isRTL
-        ? `رادار اکتشاف شما اکنون روی ${city} تنظیم شده است.`
-        : `Your discovery radar is now tuned to ${city}.`,
-      icon: 'MapPin',
-    });
+  const handleCityChange = async (cityId: string, cityLabel: string) => {
+    setSelectedCity(cityLabel);
+    setSelectedCityId(cityId);
+    try {
+      await profileService.updateProfileDetails({
+        firstName: me.first_name,
+        lastName: me.last_name,
+        bio: me.bio || undefined,
+        jobTitle: me.job || undefined,
+        cityId,
+      });
+      locationService.rememberCityLabel(cityId, cityLabel);
+      updateMe({ city: cityLabel, city_id: cityId });
+      showToast(
+        isRTL
+          ? `منطقه رادار به «${cityLabel}» تغییر یافت`
+          : `Primary discovery city updated to ${cityLabel}`
+      );
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    }
   };
 
   const handleAddPlace = () => {
@@ -206,12 +245,12 @@ export function LocationScreen({ onBack }: LocationScreenProps) {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.xs, flexDirection: rowDir, flexGrow: 1 }}
           >
-            {cities.map((c) => {
-              const isSelected = selectedCity === c;
+            {cityOptions.map((c) => {
+              const isSelected = selectedCityId === c.id;
               return (
                 <TouchableOpacity
-                  key={c}
-                  onPress={() => handleCityChange(c)}
+                  key={c.id}
+                  onPress={() => void handleCityChange(c.id, c.label)}
                   style={[
                     styles.cityChip,
                     {
@@ -231,7 +270,7 @@ export function LocationScreen({ onBack }: LocationScreenProps) {
                       },
                     ]}
                   >
-                    {c}
+                    {c.label}
                   </Text>
                   {isSelected && <Check size={12} color={colors.brandPink} />}
                 </TouchableOpacity>

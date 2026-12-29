@@ -14,7 +14,8 @@ import type { OAuthPrefillData, OtpChannelValue } from '../services/authService'
 
 export interface OtpChallengeState {
   channel: OtpChannelValue;
-  identifier: string;
+  identifier?: string;
+  challengeToken?: string;
   retryAfterSeconds: number;
 }
 
@@ -25,6 +26,14 @@ export function AuthScreen({ onComplete }: { onComplete: (isNewUser?: boolean) =
   const [otp, setOtp] = useState('');
   const [forgotStep, setForgotStep] = useState<'request' | 'otp' | 'new-password' | 'success'>('request');
   const [oauthPrefill, setOauthPrefill] = useState<OAuthPrefillData | null>(null);
+
+  const handleAuthenticated = useCallback(() => onComplete(false), [onComplete]);
+  const handleOtpLoginRequested = useCallback((challenge: OtpChallengeState) => {
+    Keyboard.dismiss();
+    setMode('login');
+    setOtp('');
+    setOtpChallenge(challenge);
+  }, []);
 
   const handleOAuthRequiresRegistration = useCallback((prefill: OAuthPrefillData) => {
     Keyboard.dismiss();
@@ -39,7 +48,8 @@ export function AuthScreen({ onComplete }: { onComplete: (isNewUser?: boolean) =
     startGoogleOAuth,
     submitIdToken,
   } = useGoogleOAuth({
-    onAuthenticated: () => onComplete(false),
+    onAuthenticated: handleAuthenticated,
+    onChallenge: handleOtpLoginRequested,
     onRequiresRegistration: handleOAuthRequiresRegistration,
   });
 
@@ -67,12 +77,6 @@ export function AuthScreen({ onComplete }: { onComplete: (isNewUser?: boolean) =
     Keyboard.dismiss();
     setForgotStep('request');
     setMode('forgot');
-  }, []);
-
-  const handleOtpLoginRequested = useCallback((challenge: OtpChallengeState) => {
-    Keyboard.dismiss();
-    setOtp('');
-    setOtpChallenge(challenge);
   }, []);
 
   const handleBackFromOtp = useCallback(() => {
@@ -150,6 +154,7 @@ export function AuthScreen({ onComplete }: { onComplete: (isNewUser?: boolean) =
           )
         ) : (
           <RegisterWizard
+            onLoginRequired={switchToLogin}
             oauthPrefill={oauthPrefill}
             onBack={switchToWelcome}
             onComplete={() => onComplete(true)}

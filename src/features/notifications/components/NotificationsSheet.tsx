@@ -1,14 +1,14 @@
 // --- START OF FILE NotificationsSheet.tsx ---
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useAppData } from '@/src/lib/appData';
 import { GlassSheet } from '@/src/components/common';
 import { GlassEmpty } from '@/src/components/glass';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { NotificationItem } from './NotificationItem';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
+import { useNotificationStore } from '@/src/store/notificationStore';
 import type { Group } from '@/src/types/database';
 
 export function NotificationsSheetComponent({
@@ -24,10 +24,18 @@ export function NotificationsSheetComponent({
   onOpenGroup?: (group: Group) => void;
   onOpenSettings?: () => void;
 }) {
-  const { notifications, groups, markNotificationRead, markAllNotificationsRead } = useAppData();
+  const notifications = useNotificationStore((s) => s.notifications);
+  const fetchNotifications = useNotificationStore((s) => s.fetchNotifications);
+  const markNotificationRead = useNotificationStore((s) => s.markNotificationRead);
+  const markAllNotificationsRead = useNotificationStore((s) => s.markAllNotificationsRead);
   const { t, isRTL } = useI18n();
   const { showToast } = useToast();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+
+  useEffect(() => {
+    if (!open) return;
+    fetchNotifications({ unreadOnly: false }).catch(() => {});
+  }, [open, fetchNotifications]);
 
   const filtered = useMemo(() => {
     return notifications.filter((n) => {
@@ -49,10 +57,9 @@ export function NotificationsSheetComponent({
     markNotificationRead(n.id);
     if (n.type === 'chat' && onOpenConversation) {
       onClose();
-      onOpenConversation('c1');
-    } else if (n.type === 'group_request' && onOpenGroup && groups[0]) {
+      onOpenConversation(n.id);
+    } else if (n.type === 'group_request' && onOpenGroup) {
       onClose();
-      onOpenGroup(groups[0]);
     }
   };
 

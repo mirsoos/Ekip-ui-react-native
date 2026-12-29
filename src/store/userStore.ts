@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { demoProfiles, demoBadges, demoMissions, demoFriends } from '../lib/demoData';
 import {
   profileService,
   ViewerRelationStatusGrpc,
@@ -18,16 +17,17 @@ interface UserState {
   setRelationStatus: (userId: string, status: ViewerRelationStatusGrpc) => void;
   addFriend: (friendId: string) => void;
   updateFriend: (id: string, status: Friendship['status']) => void;
+  resetUser: () => void;
 }
 
 export const useUserStore = create<UserState>((set, get) => ({
-  profiles: demoProfiles,
+  profiles: [],
   profilesById: {},
   relationStatusById: {},
   loadingProfileIds: {},
-  badges: demoBadges,
-  missions: demoMissions,
-  friends: demoFriends,
+  badges: [],
+  missions: [],
+  friends: [],
 
   fetchProfile: async (userId, force = false) => {
     if (!userId) return null;
@@ -80,4 +80,15 @@ export const useUserStore = create<UserState>((set, get) => ({
     set((state) => ({
       friends: state.friends.map((f) => (f.id === id ? { ...f, status } : f)),
     })),
+
+  resetUser: () =>
+    set({
+      profiles: [],
+      profilesById: {},
+      relationStatusById: {},
+      loadingProfileIds: {},
+      badges: [],
+      missions: [],
+      friends: [],
+    }),
 }));

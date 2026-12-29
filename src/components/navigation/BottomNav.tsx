@@ -19,6 +19,7 @@ import { Icons, type IconName } from '../../lib/icons';
 import { useAppData } from '../../lib/appData';
 import { useTheme } from '../../lib/theme';
 import { useI18n } from '../../lib/i18n';
+import { useNotificationStore } from '@/src/store/notificationStore';
 
 import { FrostedGlass } from '../glass/FrostedGlass';
 import { EkipLogoButton } from '@/src/features/ekip/components/EkipLogoButton';
@@ -138,7 +139,8 @@ const BottomNavTabItem = React.memo(function BottomNavTabItem({
 
 export function BottomNavComponent({ active, onChange, paused = false }: BottomNavProps) {
   const insets = useSafeAreaInsets();
-  const { me, conversations, notifications } = useAppData();
+  const { me, conversations } = useAppData();
+  const unreadNotifs = useNotificationStore((state) => state.unreadCount);
   const { colors, isDark } = useTheme();
   const { t } = useI18n();
 
@@ -165,11 +167,6 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
     () => conversations.reduce((s, c) => s + c.unread_count, 0),
     [conversations]
   );
-  const unreadNotifs = useMemo(
-    () => notifications.filter((n) => !n.is_read).length,
-    [notifications]
-  );
-
   const badges: Partial<Record<TabKey, number>> = useMemo(
     () => ({
       chat: unreadChats,
