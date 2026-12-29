@@ -140,9 +140,9 @@ function calculateAgeFromBirthDate(birthDate: string): number | null {
   const month = Number(match[2]);
   const day = Number(match[3]);
   const now = new Date();
-  let age = now.getUTCFullYear() - year;
-  const currentMonth = now.getUTCMonth() + 1;
-  if (currentMonth < month || (currentMonth === month && now.getUTCDate() < day)) {
+  let age = now.getFullYear() - year;
+  const currentMonth = now.getMonth() + 1;
+  if (currentMonth < month || (currentMonth === month && now.getDate() < day)) {
     age -= 1;
   }
   return age >= 0 && age <= 120 ? age : null;

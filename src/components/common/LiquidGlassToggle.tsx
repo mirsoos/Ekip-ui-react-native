@@ -22,7 +22,13 @@ import Svg, {
 } from 'react-native-svg';
 import { useTheme } from '../../lib/theme';
 
-const AnimatedPath = Animated.createAnimatedComponent(Path);
+type SvgPathProps = React.ComponentProps<typeof Path> & { collapsable?: boolean };
+const DomSafePath = React.forwardRef<React.ComponentRef<typeof Path>, SvgPathProps>(
+  function DomSafePath({ collapsable: _collapsable, ...props }, ref) {
+    return <Path ref={ref} {...props} />;
+  }
+);
+const AnimatedPath = Animated.createAnimatedComponent(DomSafePath);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 export interface LiquidGlassToggleProps {

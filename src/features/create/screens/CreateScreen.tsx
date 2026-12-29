@@ -13,6 +13,7 @@ import {
   KeyboardAvoidingView,
   BackHandler,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { useEkipStore } from '@/src/store/ekipStore';
@@ -34,6 +35,7 @@ import { parseGrpcError } from '@/src/services/grpc';
 import { locationService } from '@/src/services/location/locationService';
 import { useAuthStore } from '@/src/store/authStore';
 import { ekipService } from '@/src/features/ekip/services/ekipService';
+import { mediaService, MediaUsageContext } from '@/src/services/media/mediaService';
 import type { Group, GroupCategory, GroupType, Profile } from '@/src/types/database';
 
 const coverOptions = [
@@ -41,11 +43,23 @@ const coverOptions = [
   'https://images.pexels.com/photos/3184292/pexels-photo-3184292.jpeg?auto=compress&cs=tinysrgb&w=800&h=400&fit=crop',
   'https://images.pexels.com/photos/884600/pexels-photo-884600.jpeg?auto=compress&cs=tinysrgb&w=800&h=400&fit=crop',
   'https://images.pexels.com/photos/1654748/pexels-photo-1654748.jpeg?auto=compress&cs=tinysrgb&w=800&h=400&fit=crop',
-  'https://images.pexels.com/photos/1677256/pexels-photo-1677256.jpeg?auto=compress&cs=tinysrgb&w=800&h=400&fit=crop',
   'https://images.pexels.com/photos/6952383/pexels-photo-6952383.jpeg?auto=compress&cs=tinysrgb&w=800&h=400&fit=crop',
 ];
 
 const totalSteps = 4;
+
+function formatLocalDateInput(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function localDateAfterDays(days: number): string {
+  const date = new Date(Date.now());
+  date.setDate(date.getDate() + days);
+  return formatLocalDateInput(date);
+}
 
 export interface CreateScreenHandle {
   handleNext: () => void;
@@ -102,10 +116,12 @@ export const CreateScreen = React.memo(
     const [genderPref, setGenderPref] = useState('any');
     const [avgCost] = useState('');
     const [coverUrl, setCoverUrl] = useState(coverOptions[0]);
+    const [coverMediaAssetId, setCoverMediaAssetId] = useState<string | null>(null);
+    const [isUploadingCover, setIsUploadingCover] = useState(false);
     const [premiumOnly, setPremiumOnly] = useState(false);
     const [autoAccept, setAutoAccept] = useState(false);
     const [isRepeating, setIsRepeating] = useState(false);
-    const [eventDate, setEventDate] = useState('2026-10-20');
+    const [eventDate, setEventDate] = useState(() => localDateAfterDays(3));
     const [eventTime, setEventTime] = useState('18:00');
     const [showAI, setShowAI] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
@@ -150,9 +166,9 @@ export const CreateScreen = React.memo(
       }
       if (step === 1) return Boolean(minMembers && cityId);
       if (step === 2) return true;
-      if (step === 3) return Boolean(eventDate && eventTime);
+      if (step === 3) return Boolean(eventDate && eventTime) && !isUploadingCover;
       return true;
-    }, [step, title, description, groupType, initialMembers.length, minMembers, cityId, eventDate, eventTime]);
+    }, [step, title, description, groupType, initialMembers.length, minMembers, cityId, eventDate, eventTime, isUploadingCover]);
 
     const toggleInitialMember = useCallback(
       (profile: Profile) => {
@@ -195,17 +211,57 @@ export const CreateScreen = React.memo(
       }
     }, []);
 
+    const handleSelectCover = useCallback((url: string) => {
+      setCoverUrl(url);
+      setCoverMediaAssetId(null);
+    }, []);
+
+    const handleUploadCover = useCallback(async () => {
+      if (isUploadingCover) return;
+      try {
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsEditing: true,
+          aspect: [2, 1],
+          quality: 0.9,
+        });
+        if (result.canceled) return;
+
+        const selected = result.assets[0];
+        if (!selected) return;
+        setIsUploadingCover(true);
+        const uploaded = await mediaService.uploadMedia({
+          uri: selected.uri,
+          mimeType: selected.mimeType,
+          fileName: selected.fileName,
+          usageContext: MediaUsageContext.EKIP_COVER,
+        });
+        setCoverMediaAssetId(uploaded.asset.id);
+        setCoverUrl(uploaded.readUrl ?? selected.uri);
+      } catch (error) {
+        showToast(parseGrpcError(error, language).message, 'error');
+      } finally {
+        setIsUploadingCover(false);
+      }
+    }, [isUploadingCover, language, showToast]);
+
     const handleCreate = useCallback(async () => {
       Keyboard.dismiss();
-      if (isCreating) return;
+      if (isCreating || isUploadingCover) return;
       if (!cityId) {
         showToast(isRTL ? 'لطفاً شهر را انتخاب کنید' : 'Please select a city', 'error');
         return;
       }
       const minMembersNum = parseInt(minMembers, 10) || 2;
       const maxMembersNum = parseInt(maxMembers, 10) || 10;
-      const eventIso = new Date(`${eventDate}T${eventTime}:00Z`).toISOString();
-      const joinDeadlineIso = new Date(new Date(eventIso).getTime() - 2 * 60 * 60 * 1000).toISOString();
+      const eventLocalDate = new Date(`${eventDate}T${eventTime}:00`);
+      if (Number.isNaN(eventLocalDate.getTime())) {
+        showToast(isRTL ? 'تاریخ یا ساعت معتبر نیست' : 'Enter a valid date and time', 'error');
+        return;
+      }
+      const eventIso = eventLocalDate.toISOString();
+      const joinDeadlineLocalDate = new Date(eventLocalDate.getTime() - 24 * 60 * 60 * 1000);
+      const joinDeadlineIso = joinDeadlineLocalDate.toISOString();
       const effectiveAddress = (addressDetail.trim() || locationName.trim() || city.trim()).trim();
 
       setIsCreating(true);
@@ -235,7 +291,7 @@ export const CreateScreen = React.memo(
           isAutoAccept: autoAccept,
           estimatedCost: avgCost ? parseFloat(avgCost) : null,
           tags,
-          mediaAssetIds: [],
+          mediaAssetIds: coverMediaAssetId ? [coverMediaAssetId] : [],
           hostCompanionUserIds: initialMembers.map((m) => m.id),
         });
 
@@ -289,6 +345,7 @@ export const CreateScreen = React.memo(
       }
     }, [
       isCreating,
+      isUploadingCover,
       title,
       description,
       category,
@@ -311,6 +368,7 @@ export const CreateScreen = React.memo(
       genderPref,
       avgCost,
       coverUrl,
+      coverMediaAssetId,
       premiumOnly,
       autoAccept,
       isRepeating,
@@ -645,7 +703,9 @@ export const CreateScreen = React.memo(
                 <CoverPicker
                   options={coverOptions}
                   selectedUrl={coverUrl}
-                  onSelect={setCoverUrl}
+                  onSelect={handleSelectCover}
+                  onUpload={handleUploadCover}
+                  isUploading={isUploadingCover}
                 />
 
                 <View style={{ gap: spacing.md, marginTop: spacing.sm }}>

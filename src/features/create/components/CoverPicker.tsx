@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { GlassButton } from '@/src/components/glass';
 import { getIcon } from '@/src/lib/icons';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
@@ -8,10 +9,14 @@ export function CoverPicker({
   options,
   selectedUrl,
   onSelect,
+  onUpload,
+  isUploading,
 }: {
   options: string[];
   selectedUrl: string;
   onSelect: (url: string) => void;
+  onUpload: () => void;
+  isUploading: boolean;
 }) {
   const { colors } = useTheme();
   const { t, isRTL } = useI18n();
@@ -22,6 +27,16 @@ export function CoverPicker({
       <Text style={[styles.label, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
         {t('create.coverImage')}
       </Text>
+
+      <GlassButton
+        variant="secondary"
+        size="sm"
+        icon="Image"
+        onPress={onUpload}
+        disabled={isUploading}
+      >
+        {t(isUploading ? 'common.loading' : 'create.uploadCover')}
+      </GlassButton>
 
       <ScrollView
         horizontal
