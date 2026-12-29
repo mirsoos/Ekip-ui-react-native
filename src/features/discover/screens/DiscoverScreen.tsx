@@ -31,6 +31,7 @@ import { locationService } from '@/src/services/location/locationService';
 import { useAuthStore } from '@/src/store/authStore';
 import { useUserStore } from '@/src/store/userStore';
 import type { Group, Profile } from '@/src/types/database';
+import type { CitySearchItemGrpcDto } from '@/src/services/grpc/generated/location_pb';
 
 export interface DiscoverScreenHandle {
   openFilters: () => void;
@@ -96,6 +97,10 @@ export const DiscoverScreen = React.memo(
     const { colors } = useTheme();
     const { t, isRTL, language } = useI18n();
     const { showToast } = useToast();
+    const languageRef = useRef(language);
+    useEffect(() => {
+      languageRef.current = language;
+    }, [language]);
 
     const [feedGroups, setFeedGroups] = useState<Group[]>([]);
     const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
@@ -104,7 +109,13 @@ export const DiscoverScreen = React.memo(
     const [isLoadingMore, setIsLoadingMore] = useState(false);
     const [isInitialized, setIsInitialized] = useState(false);
     const [isCityResolved, setIsCityResolved] = useState(Boolean(meCityId));
-    const [cityOptions, setCityOptions] = useState<DiscoverCityOption[]>([]);
+    const [cityItems, setCityItems] = useState<CitySearchItemGrpcDto[]>([]);
+    const cityOptions = useMemo<DiscoverCityOption[]>(() => cityItems
+      .map((item) => ({
+        id: item.id,
+        label: (isRTL ? item.nativeName || item.englishName : item.englishName || item.nativeName) || '',
+      }))
+      .filter((option) => Boolean(option.label)), [cityItems, isRTL]);
     const [trendingTerms, setTrendingTerms] = useState<string[]>([]);
     const [userResults, setUserResults] = useState<Profile[]>([]);
     const [userResultsQuery, setUserResultsQuery] = useState('');
@@ -194,13 +205,7 @@ export const DiscoverScreen = React.memo(
             pageSize: 25,
           });
           if (!cancelled) {
-            const mapped: DiscoverCityOption[] = res.items
-              .map((item) => ({
-                id: item.id,
-                label: (isRTL ? item.nativeName || item.englishName : item.englishName || item.nativeName) || '',
-              }))
-              .filter((option) => Boolean(option.label));
-            setCityOptions(mapped);
+          setCityItems(res.items);
           }
         } catch {
           // Filter chips simply stay empty if location lookup fails.
@@ -210,7 +215,7 @@ export const DiscoverScreen = React.memo(
       return () => {
         cancelled = true;
       };
-    }, [isRTL]);
+    }, []);
 
     const effectiveCityId = cityFilter !== 'all' ? cityFilter : selectedCityId;
 
@@ -264,7 +269,7 @@ export const DiscoverScreen = React.memo(
           setHasMore(res.hasMore);
         } catch (err) {
           if (request !== feedRequest.current) return;
-          showToast(parseGrpcError(err, language).message, 'error');
+          showToast(parseGrpcError(err, languageRef.current).message, 'error');
           if (opts.reset) {
             setFeedGroups([]);
             setHasMore(false);
@@ -278,7 +283,7 @@ export const DiscoverScreen = React.memo(
           }
         }
       },
-      [effectiveCityId, categoryFilter, language, showToast]
+      [effectiveCityId, categoryFilter, showToast]
     );
 
     useEffect(() => {

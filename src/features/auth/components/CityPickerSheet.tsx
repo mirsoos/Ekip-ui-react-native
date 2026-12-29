@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -36,6 +36,10 @@ export function CityPickerSheet({
 }) {
   const { colors } = useTheme();
   const { isRTL, language } = useI18n();
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
   const [countries, setCountries] = useState<CountryGrpcDto[]>([]);
   const [activeCountryId, setActiveCountryId] = useState<string | null>(null);
@@ -58,11 +62,11 @@ export function CityPickerSheet({
         setActiveCountryId(preferred.id);
       }
     } catch (err) {
-      setErrorMsg(parseGrpcError(err, language).message);
+      setErrorMsg(parseGrpcError(err, languageRef.current).message);
     } finally {
       setIsLoading(false);
     }
-  }, [activeCountryId, language]);
+  }, [activeCountryId]);
 
   const loadCities = useCallback(
     async (countryId: string, query: string, cursor?: string) => {
@@ -83,13 +87,13 @@ export function CityPickerSheet({
         setNextCursor(res.nextCursor);
         setHasMore(res.hasMore);
       } catch (err) {
-        setErrorMsg(parseGrpcError(err, language).message);
+        setErrorMsg(parseGrpcError(err, languageRef.current).message);
       } finally {
         setIsLoading(false);
         setIsLoadingMore(false);
       }
     },
-    [language]
+    []
   );
 
   useEffect(() => {
