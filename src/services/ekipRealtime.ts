@@ -1,6 +1,7 @@
 import {
   HubConnectionBuilder,
   HubConnectionState,
+  LogLevel,
   type HubConnection,
 } from '@microsoft/signalr';
 import { API_BASE_URL } from '@/src/services/grpc/config';
@@ -28,6 +29,34 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let startPromise: Promise<void> | null = null;
 let eventHandlersRegistered = false;
 let stoppingIntentionally = false;
+let lastNegotiationError: string | undefined;
+let lastHttpWarning: string | undefined;
+
+// SignalR logs both the failed negotiation and its wrapper on every retry.
+// Expo LogBox retains a separate entry for each timestamped console error.
+function logSignalR(level: LogLevel, message: string) {
+  if (level < LogLevel.Warning) return;
+  if (level === LogLevel.Warning && message.startsWith('Error from HTTP request.')) {
+    if (message === lastHttpWarning) return;
+    lastHttpWarning = message;
+  }
+  if (message.startsWith('Failed to complete negotiation with the server:')) {
+    if (message === lastNegotiationError) return;
+    lastNegotiationError = message;
+    if (/Failed to fetch|Network request failed|NetworkError|Load failed/i.test(message)) {
+      // The transport already reported the network failure before negotiation.
+      if (!lastHttpWarning || !message.includes(lastHttpWarning.slice('Error from HTTP request. '.length, -1))) {
+        console.warn('[SignalR]', message);
+      }
+      return;
+    }
+  } else if (lastNegotiationError && message.startsWith('Failed to start the connection:') &&
+    message.includes(lastNegotiationError)) {
+    return;
+  }
+  if (level >= LogLevel.Error) console.error('[SignalR]', message);
+  else console.warn('[SignalR]', message);
+}
 
 function clearHeartbeat() {
   if (heartbeatTimer) clearInterval(heartbeatTimer);
@@ -35,8 +64,10 @@ function clearHeartbeat() {
 }
 
 function startHeartbeat() {
+  lastNegotiationError = undefined;
+  lastHttpWarning = undefined;
   clearHeartbeat();
-  if (!connection || connection.state !== HubConnectionState.Connected) return;
+  if (stoppingIntentionally || !connection || connection.state !== HubConnectionState.Connected) return;
   heartbeatTimer = setInterval(() => {
     if (connection?.state === HubConnectionState.Connected) {
       void connection.invoke('Heartbeat').catch(() => {});
@@ -51,6 +82,7 @@ function getConnection(): HubConnection {
         accessTokenFactory: () => sessionStorage.getCachedSession()?.accessToken ?? '',
         withCredentials: false,
       })
+      .configureLogging({ log: logSignalR })
       .withAutomaticReconnect()
       .build();
   }
@@ -58,6 +90,7 @@ function getConnection(): HubConnection {
   if (!eventHandlersRegistered) {
     connection.on('notification_received', (payload: RealtimeNotificationPayload) => handlers?.onNotification(payload));
     connection.on('chat_message_received', (payload: RealtimeChatMessagePayload) => handlers?.onChatMessage(payload));
+    connection.onreconnecting(clearHeartbeat);
     connection.onreconnected(() => {
       startHeartbeat();
       handlers?.onReconnected();
@@ -89,7 +122,7 @@ export async function startEkipRealtime(nextHandlers?: EkipRealtimeHandlers): Pr
     .then(() => startHeartbeat())
     .catch(() => {
       clearHeartbeat();
-      if (sessionStorage.getCachedSession()?.accessToken && !retryTimer) {
+      if (!stoppingIntentionally && sessionStorage.getCachedSession()?.accessToken && !retryTimer) {
         retryTimer = setTimeout(() => {
           retryTimer = null;
           void startEkipRealtime(handlers ?? undefined);
@@ -102,6 +135,9 @@ export async function startEkipRealtime(nextHandlers?: EkipRealtimeHandlers): Pr
 
 export async function stopEkipRealtime(): Promise<void> {
   stoppingIntentionally = true;
+  lastNegotiationError = undefined;
+  lastHttpWarning = undefined;
+  handlers = null;
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
   clearHeartbeat();

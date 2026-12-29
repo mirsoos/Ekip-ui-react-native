@@ -232,10 +232,15 @@ export const DiscoverScreen = React.memo(
       };
     }, [effectiveCityId]);
 
+    const feedRequest = useRef<symbol | null>(null);
+    const pendingFeed = useRef(false);
     const fetchFeedPage = useCallback(
       async (opts: { cursor?: string; reset?: boolean }) => {
         const targetCityId = effectiveCityId;
-        if (!targetCityId) return;
+        if (!targetCityId || (!opts.reset && pendingFeed.current)) return;
+        const request = Symbol();
+        feedRequest.current = request;
+        pendingFeed.current = true;
         if (opts.reset) {
           setIsLoadingFeed(true);
         } else {
@@ -248,6 +253,7 @@ export const DiscoverScreen = React.memo(
             cursor: opts.cursor,
             pageSize: 20,
           });
+          if (request !== feedRequest.current) return;
           setFeedGroups((prev) => {
             const items = res.items.map((entry) => entry.group);
             if (opts.reset) return items;
@@ -257,12 +263,19 @@ export const DiscoverScreen = React.memo(
           setNextCursor(res.nextCursor);
           setHasMore(res.hasMore);
         } catch (err) {
+          if (request !== feedRequest.current) return;
           showToast(parseGrpcError(err, language).message, 'error');
-          if (opts.reset) setFeedGroups([]);
+          if (opts.reset) {
+            setFeedGroups([]);
+            setHasMore(false);
+          }
         } finally {
-          setIsLoadingFeed(false);
-          setIsLoadingMore(false);
-          setIsInitialized(true);
+          if (request === feedRequest.current) {
+            pendingFeed.current = false;
+            setIsLoadingFeed(false);
+            setIsLoadingMore(false);
+            setIsInitialized(true);
+          }
         }
       },
       [effectiveCityId, categoryFilter, language, showToast]
@@ -273,7 +286,11 @@ export const DiscoverScreen = React.memo(
       const timer = setTimeout(() => {
         void fetchFeedPage({ reset: true });
       }, 0);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        feedRequest.current = null;
+        pendingFeed.current = false;
+      };
     }, [effectiveCityId, categoryFilter, fetchFeedPage]);
 
     const handleLoadMore = useCallback(() => {
@@ -313,7 +330,7 @@ export const DiscoverScreen = React.memo(
     }, [effectiveCityId, feedGroups, search, premiumOnly]);
 
     const isReadyWithoutCity = isCityResolved && !effectiveCityId;
-    const showLoading = isLoading || isLoadingFeed || (!isInitialized && !isReadyWithoutCity) || !isCityResolved;
+    const showLoading = isLoading || (!isReadyWithoutCity && (isLoadingFeed || !isInitialized)) || !isCityResolved;
 
     useEffect(() => {
       const query = search.trim();

@@ -1,23 +1,21 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, type ComponentProps } from 'react';
 import { View, StyleSheet, Platform, Keyboard } from 'react-native';
-import { Tabs, useRouter, usePathname, useIsFocused } from 'expo-router';
+import { Tabs, useIsFocused } from 'expo-router';
 import { BottomNav, type TabKey } from '@/src/components/navigation/BottomNav';
 import { ActiveBottomNavTransition } from '@/src/components/common/ActiveBottomNavTransition';
 import { AuroraBackground } from '@/src/components/AuroraBackground';
 import { useTheme } from '@/src/lib/theme';
 
-export default function TabsLayout() {
-  const router = useRouter();
-  const pathname = usePathname();
+type DockProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
+
+function TabDock({ state, navigateToTab }: DockProps) {
   const isFocused = useIsFocused();
-  const { isDark } = useTheme();
   const [isKeyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
     const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
     const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
     return () => {
@@ -26,29 +24,28 @@ export default function TabsLayout() {
     };
   }, []);
 
-  const activeTab: TabKey = pathname.includes('/activity')
-    ? 'activity'
-    : pathname.includes('/create')
-    ? 'create'
-    : pathname.includes('/chat')
-    ? 'chat'
-    : pathname.includes('/profile')
-    ? 'profile'
-    : 'discover';
+  const active = state.routes[state.index].name as TabKey;
+  const handleTabChange = useCallback((tab: TabKey) => {
+    const target = state.routes.find((route) => route.name === tab);
+    if (target && active !== tab) navigateToTab(target.key);
+  }, [active, navigateToTab, state.routes]);
 
-  const handleTabChange = useCallback(
-    (tab: TabKey) => {
-      if (activeTab === tab) return;
-      router.navigate(`/(tabs)/${tab}`);
-    },
-    [activeTab, router]
+  return (
+    <ActiveBottomNavTransition show={!isKeyboardVisible}>
+      <BottomNav active={active} onChange={handleTabChange} paused={!isFocused} />
+    </ActiveBottomNavTransition>
   );
+}
 
+const renderDock = (props: DockProps) => <TabDock {...props} />;
+
+export default function TabsLayout() {
+  const { isDark } = useTheme();
   return (
     <View style={styles.container}>
       <AuroraBackground isDark={isDark} />
       <Tabs
-        tabBar={() => null}
+        tabBar={renderDock}
         screenOptions={{
           headerShown: false,
           sceneStyle: { backgroundColor: 'transparent' },
@@ -60,15 +57,10 @@ export default function TabsLayout() {
         <Tabs.Screen name="chat" />
         <Tabs.Screen name="profile" />
       </Tabs>
-      <ActiveBottomNavTransition show={!isKeyboardVisible}>
-        <BottomNav active={activeTab} onChange={handleTabChange} paused={!isFocused} />
-      </ActiveBottomNavTransition>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
 });

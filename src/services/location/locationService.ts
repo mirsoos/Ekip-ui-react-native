@@ -10,6 +10,7 @@ import type {
 export type { CityGrpcDto, CitySearchItemGrpcDto, CountryGrpcDto, ProvinceGrpcDto, ResolvedLocationGrpcResponse };
 
 let cachedCountries: CountryGrpcDto[] | null = null;
+let pendingCountries: Promise<CountryGrpcDto[]> | undefined;
 const cityLabelCache = new Map<string, string>();
 
 export const locationService = {
@@ -17,9 +18,18 @@ export const locationService = {
     if (cachedCountries && !forceRefresh) {
       return cachedCountries;
     }
-    const res = await grpcClients.location.getActiveCountries({});
-    cachedCountries = [...res.items].sort((a, b) => a.displayOrder - b.displayOrder);
-    return cachedCountries;
+    if (pendingCountries && !forceRefresh) return pendingCountries;
+    const request = grpcClients.location.getActiveCountries({}).then((res) => {
+      const countries = [...res.items].sort((a, b) => a.displayOrder - b.displayOrder);
+      if (pendingCountries === request) cachedCountries = countries;
+      return countries;
+    });
+    pendingCountries = request;
+    try {
+      return await request;
+    } finally {
+      if (pendingCountries === request) pendingCountries = undefined;
+    }
   },
 
   async getCountryByIsoCode(isoCode: string): Promise<CountryGrpcDto> {

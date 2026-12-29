@@ -16,6 +16,7 @@ export default function ActivityRoute() {
 
   return (
     <ScreenLayout
+      sharedBackground
       header={
         <ActivityHeader
           user={me}

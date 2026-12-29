@@ -49,6 +49,7 @@ const ShieldCheck = getIcon('ShieldCheck');
 const Lock = getIcon('Lock');
 const Key = getIcon('Key');
 const Smartphone = getIcon('Smartphone');
+const Mail = getIcon('Mail');
 const Laptop = getIcon('Laptop');
 const Tablet = getIcon('Tablet');
 const Trash = getIcon('Trash');
@@ -60,7 +61,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
   const { showToast } = useToast();
 
   const [passkeyRegistered, setPasskeyRegistered] = useState(false);
-  const [security, setSecurity] = useState<Awaited<ReturnType<typeof authService.getSecuritySettings>> | null>(null);
+  const [security, setSecurity] = useState<Awaited<ReturnType<typeof authService.getMyAccountOverview>> | null>(null);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [loginAlerts, setLoginAlerts] = useState(false);
 
@@ -137,7 +138,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
 
   useEffect(() => {
     let cancelled = false;
-    authService.getSecuritySettings()
+    authService.getMyAccountOverview()
       .then((settings) => { if (!cancelled) setSecurity(settings); })
       .catch((err) => { if (!cancelled) showToast(parseGrpcError(err, language).message, 'error'); });
     return () => { cancelled = true; };
@@ -146,7 +147,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
   const handleToggleTwoFactor = async (nextValue: boolean) => {
     try {
       if (!security) return;
-      await authService.requestTwoFactorOtp(security.hasPhone ? OtpChannel.SMS : OtpChannel.EMAIL);
+      await authService.requestTwoFactorOtp(security.phoneNumber ? OtpChannel.SMS : OtpChannel.EMAIL);
       setPendingTwoFactorEnable(nextValue);
       setTwoFactorCode('');
       setShow2faSheet(true);
@@ -348,6 +349,34 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
           {isRTL ? 'اطلاعات امنیتی و رمزها' : 'CREDENTIALS'}
         </Text>
         <GlassCard style={styles.cardSection}>
+          <View style={[styles.settingRow, { flexDirection: rowDir }]}>
+            <Smartphone size={18} color={colors.brandGreen} />
+            <View style={{ flex: 1, marginHorizontal: spacing.sm }}>
+              <Text style={[styles.settingTitle, { color: colors.textPrimary, textAlign }]}>
+                {isRTL ? 'شماره موبایل' : 'Phone number'}
+              </Text>
+              <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
+                {security?.phoneNumber || (isRTL ? 'ثبت نشده' : 'Not added')}
+              </Text>
+            </View>
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+          <View style={[styles.settingRow, { flexDirection: rowDir }]}>
+            <Mail size={18} color={colors.brandAmber} />
+            <View style={{ flex: 1, marginHorizontal: spacing.sm }}>
+              <Text style={[styles.settingTitle, { color: colors.textPrimary, textAlign }]}>
+                {isRTL ? 'ایمیل حساب' : 'Account email'}
+              </Text>
+              <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
+                {security?.email || (isRTL ? 'ثبت نشده' : 'Not added')}
+              </Text>
+            </View>
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
           <TouchableOpacity
             style={[styles.actionRow, { flexDirection: rowDir }]}
             onPress={() => setShowPasswordSheet(true)}
@@ -360,7 +389,9 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
                 {isRTL ? 'تغییر رمز عبور اصلی' : 'Change Master Password'}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL ? 'برای تغییر رمز انتخاب کنید' : 'Change your password'}
+                {security?.hasPassword
+                  ? isRTL ? 'رمز عبور برای این حساب فعال است' : 'A password is configured for this account'
+                  : isRTL ? 'برای این حساب رمز عبوری ثبت نشده' : 'No password is configured for this account'}
               </Text>
             </View>
             <ChevronIcon size={18} color={colors.textTertiary} />

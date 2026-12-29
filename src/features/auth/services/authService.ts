@@ -356,6 +356,15 @@ async function applyOptionalRegistrationPreferences(
 export class RegistrationLoginRequired extends Error {}
 
 export const authService = {
+  async getMyAccountOverview() {
+    return grpcClients.user.getMyAccountOverview({});
+  },
+
+  async updateDevicePushToken(fcmPushToken?: string): Promise<boolean> {
+    const response = await grpcClients.user.updateDevicePushToken({ fcmPushToken: fcmPushToken ?? '' });
+    return response.success;
+  },
+
   async loginWithPassword(params: {
     identifierType: LoginIdentifierTypeValue;
     identifier: string;

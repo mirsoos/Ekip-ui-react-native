@@ -29,6 +29,7 @@ import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
 import { mediaService, MediaUsageContext } from '@/src/services/media/mediaService';
 import { profileService } from '@/src/features/profile/services/profileService';
+import { authService } from '@/src/features/auth/services/authService';
 import { useAuthStore } from '@/src/store/authStore';
 
 interface VerificationScreenProps {
@@ -65,6 +66,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
   const [faceAttemptStatus, setFaceAttemptStatus] = useState<number | null>(null);
   const [faceFailureReason, setFaceFailureReason] = useState<string | null>(null);
   const [faceScore, setFaceScore] = useState<number | null>(null);
+  const [accountOverview, setAccountOverview] = useState<Awaited<ReturnType<typeof authService.getMyAccountOverview>> | null>(null);
   const [isFaceBusy, setIsFaceBusy] = useState(false);
 
   const [showDocModal, setShowDocModal] = useState(false);
@@ -104,10 +106,17 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
 
   useEffect(() => {
     if (!myUserId) return;
+    let cancelled = false;
+    void authService.getMyAccountOverview().then((overview) => {
+      if (cancelled) return;
+      setAccountOverview(overview);
+      setIsVerified(overview.isFaceVerified);
+      setIsIdentityVerified(overview.isNationalIdVerified);
+    }).catch(() => {});
     const timer = setTimeout(() => {
       void refreshFaceStatus();
     }, 0);
-    return () => clearTimeout(timer);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [myUserId, refreshFaceStatus]);
 
   useEffect(() => {
@@ -484,7 +493,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
                 {isRTL ? 'احراز شماره موبایل' : 'Phone Authentication'}
               </Text>
               <Text style={[styles.itemDesc, { color: colors.textSecondary, textAlign }]}>
-                {me.phone || (isRTL ? 'شماره‌ای ثبت نشده' : 'No phone number on file')}
+                {accountOverview?.phoneNumber || me.phone || (isRTL ? 'شماره‌ای ثبت نشده' : 'No phone number on file')}
               </Text>
             </View>
           </View>
@@ -500,7 +509,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
                 {isRTL ? 'ایمیل حساب' : 'Account Email'}
               </Text>
               <Text style={[styles.itemDesc, { color: colors.textSecondary, textAlign }]}>
-                {me.email || (isRTL ? 'ایمیلی ثبت نشده' : 'No email on file')}
+                {accountOverview?.email || me.email || (isRTL ? 'ایمیلی ثبت نشده' : 'No email on file')}
               </Text>
             </View>
           </View>

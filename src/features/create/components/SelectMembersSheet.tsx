@@ -5,7 +5,8 @@ import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing, Platform } 
 import { GlassCard, GlassAvatar, GlassButton, GlassEmpty, GlassInput } from '@/src/components/glass';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { GlassSheet } from '@/src/components/common';
-import { useAppData } from '@/src/lib/appData';
+import { useAuthStore } from '@/src/store/authStore';
+import { useUserStore } from '@/src/store/userStore';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import type { Profile } from '@/src/types/database';
@@ -165,7 +166,9 @@ export function SelectMembersSheetComponent({
   onToggleMember,
   maxSelection,
 }: SelectMembersSheetProps) {
-  const { profiles, friends, me } = useAppData();
+  const profiles = useUserStore((s) => s.profiles);
+  const friends = useUserStore((s) => s.friends);
+  const me = useAuthStore((s) => s.me);
   const { colors } = useTheme();
   const { isRTL } = useI18n();
 

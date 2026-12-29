@@ -41,14 +41,16 @@ export function ChatListScreenComponent({
   onScrollOffsetChange?: (offset: number) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const { conversations } = useAppData();
+  const conversations = useConversationStore((s) => s.conversations);
   const fetchConversations = useConversationStore((s) => s.fetchConversations);
   const fetchMoreConversations = useConversationStore((s) => s.fetchMoreConversations);
   const storeHasMore = useConversationStore((s) => s.hasMore);
   const { t } = useI18n();
 
   useEffect(() => {
-    fetchConversations().catch(() => {});
+    if (!useConversationStore.getState().isLoading) {
+      fetchConversations().catch(() => {});
+    }
   }, [fetchConversations]);
 
   const flatListRef = useRef<FlatList<Conversation>>(null);

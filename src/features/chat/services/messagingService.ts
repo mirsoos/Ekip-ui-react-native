@@ -30,6 +30,7 @@ export interface ConversationSummary {
   lastMessageAt: string | null;
   unreadCount: number;
   isMuted: boolean;
+  themeAssetId: string | null;
 }
 
 function mapConversationType(code: number): 'direct' | 'group' {
@@ -137,6 +138,7 @@ export const messagingService = {
               : null,
           unreadCount: dto.unreadCount,
           isMuted: dto.isMuted,
+          themeAssetId: dto.themeAssetId ?? null,
         };
       })
     );
@@ -166,6 +168,18 @@ export const messagingService = {
   async startDirectConversation(targetUserId: string): Promise<string> {
     const res = await grpcClients.messaging.startDirectConversation({ targetUserId });
     return res.conversationId;
+  },
+
+  async setConversationTheme(params: {
+    conversationId: string;
+    themeAssetId?: string | null;
+  }): Promise<boolean> {
+    const response = await grpcClients.messaging.setConversationTheme({
+      conversationId: params.conversationId,
+      themeAssetId: params.themeAssetId ?? undefined,
+      clearTheme: params.themeAssetId === null,
+    });
+    return response.success;
   },
 
   async sendMessage(params: {

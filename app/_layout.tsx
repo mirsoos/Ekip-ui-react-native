@@ -22,6 +22,8 @@ import { useConversationStore } from '@/src/store/conversationStore';
 import { useChatStore } from '@/src/features/chat/store/chatStore';
 import { mapRealtimeNotification } from '@/src/features/notifications/services/notificationService';
 import { startEkipRealtime, stopEkipRealtime, type RealtimeChatMessagePayload } from '@/src/services/ekipRealtime';
+import * as Notifications from 'expo-notifications';
+import { pushTokenService } from '@/src/services/pushTokenService';
 
 if (Platform.OS !== 'web') {
   try {
@@ -58,6 +60,10 @@ function NavigationGuard({ isLoading }: { isLoading: boolean }) {
     }
   }, [isAuthenticated, isOnboarded, segments, isLoading, router]);
 
+  return <AppStack />;
+}
+
+const AppStack = React.memo(function AppStack() {
   return (
     <Stack
       screenOptions={{
@@ -85,7 +91,7 @@ function NavigationGuard({ isLoading }: { isLoading: boolean }) {
       <Stack.Screen name="ai" />
     </Stack>
   );
-}
+});
 
 function MainLayout() {
   const router = useRouter();
@@ -187,6 +193,15 @@ function MainLayout() {
       void stopEkipRealtime();
     };
   }, [currentUserId, handleRealtimeChatMessage, isAuthenticated, router, showToast, syncRealtimeState]);
+
+  useEffect(() => {
+    if (!isAuthenticated || Platform.OS === 'web') return;
+    void pushTokenService.syncCurrentDeviceToken();
+    const subscription = Notifications.addPushTokenListener((token) => {
+      void pushTokenService.updateToken(token.data);
+    });
+    return () => subscription.remove();
+  }, [isAuthenticated]);
 
   const [isLoading, setIsLoading] = useState(true);
   const finishLoading = useCallback(() => setIsLoading(false), []);

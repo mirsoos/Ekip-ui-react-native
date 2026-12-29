@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Keyboard, Text, TouchableOpacity } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Keyboard, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AIChatBubble } from '../components/AIChatBubble';
 import { AITypingIndicator } from '../components/AITypingIndicator';
@@ -63,7 +63,7 @@ export const AIAssistant = React.memo(
   const [quota, setQuota] = useState<AiQuotaStatus | null>(null);
   const [conversations, setConversations] = useState<AiConversationSummary[]>([]);
   const scrollRef = useRef<any>(null);
-  const replyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const generation = useRef<symbol | null>(null);
   const keyboardScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const conversationIdRef = useRef<string | null>(null);
 
@@ -83,10 +83,7 @@ export const AIAssistant = React.memo(
 
   useEffect(() => {
     return () => {
-      if (replyTimeoutRef.current) {
-        clearTimeout(replyTimeoutRef.current);
-        replyTimeoutRef.current = null;
-      }
+      generation.current = Symbol();
       if (keyboardScrollTimeoutRef.current) {
         clearTimeout(keyboardScrollTimeoutRef.current);
         keyboardScrollTimeoutRef.current = null;
@@ -101,21 +98,25 @@ export const AIAssistant = React.memo(
   const send = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
+    const current = generation.current;
     const userMsg: AIMessage = { id: `u-${Date.now()}`, role: 'user', body: trimmed };
     setMessages((prev) => [...prev, userMsg]);
     setTyping(true);
 
     try {
       if (!conversationIdRef.current) {
-        conversationIdRef.current = await aiService.startConversation({
+        const started = await aiService.startConversation({
           contextMode: AiContextMode.GENERAL_COMPANION,
         });
+        if (generation.current !== current) return;
+        conversationIdRef.current = started;
       }
       const res = await aiService.sendMessage({
         conversationId: conversationIdRef.current,
         idempotencyKey: createIdempotencyKey(),
         content: trimmed,
       });
+      if (generation.current !== current) return;
       conversationIdRef.current = res.conversationId || conversationIdRef.current;
       const aiMsg: AIMessage = {
         id: res.assistantMessageId || `a-${Date.now()}`,
@@ -124,8 +125,11 @@ export const AIAssistant = React.memo(
       };
       setMessages((prev) => [...prev, aiMsg]);
       setQuota((prev) => prev ? { ...prev, remainingToday: res.remainingDailyQuota } : prev);
-      void aiService.getConversations({ pageSize: 10 }).then((page) => setConversations(page.items)).catch(() => {});
+      void aiService.getConversations({ pageSize: 10 }).then((page) => {
+        if (generation.current === current) setConversations(page.items);
+      }).catch(() => {});
     } catch (err) {
+      if (generation.current !== current) return;
       const errorMsg: AIMessage = {
         id: `a-err-${Date.now()}`,
         role: 'ai',
@@ -133,15 +137,18 @@ export const AIAssistant = React.memo(
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
-      setTyping(false);
+      if (generation.current === current) setTyping(false);
     }
   };
 
   const handleSelectConversation = async (conversation: AiConversationSummary) => {
+    const current = Symbol();
+    generation.current = current;
     conversationIdRef.current = conversation.id;
     setTyping(true);
     try {
       const page = await aiService.getConversationMessages({ conversationId: conversation.id, pageSize: 50 });
+      if (generation.current !== current) return;
       const restored = [...page.items]
         .sort((a, b) => Date.parse(a.createdAtIso) - Date.parse(b.createdAtIso))
         .map((item): AIMessage => ({
@@ -151,17 +158,20 @@ export const AIAssistant = React.memo(
         }));
       setMessages(restored);
     } catch (err) {
+      if (generation.current !== current) return;
       setMessages((prev) => [...prev, {
         id: `history-error-${Date.now()}`,
         role: 'ai',
         body: parseGrpcError(err, isRTL ? 'fa' : 'en').message || getFallbackReply(isRTL),
       }]);
     } finally {
-      setTyping(false);
+      if (generation.current === current) setTyping(false);
     }
   };
 
   const handleNewConversation = () => {
+    generation.current = Symbol();
+    setTyping(false);
     conversationIdRef.current = null;
     setMessages([{
       id: `init-${Date.now()}`,
@@ -233,7 +243,7 @@ export const AIAssistant = React.memo(
           ))}
         </ScrollView>
       )}
-      <ScrollView
+      <FlatList<AIMessage>
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
@@ -244,22 +254,27 @@ export const AIAssistant = React.memo(
           },
         ]}
         onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
-      >
-        {messages.map((m) => (
+        data={messages}
+        initialNumToRender={6}
+        maxToRenderPerBatch={5}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
+        keyExtractor={messageKey}
+        renderItem={({ item: m }) => (
           <AIChatBubble
-            key={m.id}
             role={m.role}
             body={m.body}
             chips={m.chips}
             onSelectChip={(chip) => send(chip)}
           />
-        ))}
-
-        {typing && <AITypingIndicator />}
-      </ScrollView>
+        )}
+        ListFooterComponent={typing ? <AITypingIndicator /> : undefined}
+      />
     </KeyboardAvoidingView>
   );
 }));
+
+const messageKey = (message: AIMessage) => message.id;
 
 const styles = StyleSheet.create({
   container: {

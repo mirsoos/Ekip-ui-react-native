@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import {
   View,
   StyleSheet,
@@ -19,7 +20,7 @@ import { useTheme } from '../../lib/theme';
 export function useBreathingValue(duration = 1400, enabled = true) {
   const [pulse] = useState(() => new Animated.Value(0.35));
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (!enabled) return;
 
     const animation = Animated.loop(
@@ -46,7 +47,7 @@ export function useBreathingValue(duration = 1400, enabled = true) {
       animation.stop();
       pulse.stopAnimation();
     };
-  }, [pulse, duration, enabled]);
+  }, [pulse, duration, enabled]));
 
   return pulse;
 }

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { View, Text, TouchableOpacity, StyleSheet, Platform, Keyboard } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FrostedGlass } from '@/src/components/glass';
@@ -24,8 +25,9 @@ export function CreateContinueButtonComponent({
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (Platform.OS === 'web') return;
+    setKeyboardHeight(Keyboard.metrics()?.height ?? 0);
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
@@ -43,7 +45,7 @@ export function CreateContinueButtonComponent({
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, []));
 
   const defaultBottomOffset = Platform.OS === 'web' ? 88 : 88 + Math.max(0, insets.bottom);
   const bottomOffset =

@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   View,
-  ScrollView,
+  FlatList,
   StyleSheet,
   BackHandler,
   Platform,
@@ -71,7 +71,7 @@ export function NotificationsScreenComponent({
   useEffect(() => {
     if (initialScrollOffset > 0) {
       const timer = setTimeout(() => {
-        scrollRef.current?.scrollTo({ y: initialScrollOffset, animated: false });
+        scrollRef.current?.scrollToOffset({ offset: initialScrollOffset, animated: false });
       }, 20);
       return () => clearTimeout(timer);
     }
@@ -85,10 +85,7 @@ export function NotificationsScreenComponent({
     return () => sub.remove();
   }, [onBack]);
 
-  const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.is_read).length,
-    [notifications]
-  );
+  const unreadCount = useNotificationStore((s) => s.unreadCount);
 
   const filtered = useMemo(
     () => notifications.filter((n) => (filter === 'unread' ? !n.is_read : true)),
@@ -107,7 +104,16 @@ export function NotificationsScreenComponent({
 
   return (
     <View style={styles.container}>
-      <ScrollView
+      <FlatList
+        data={filtered}
+        keyExtractor={notificationKey}
+        initialNumToRender={6}
+        maxToRenderPerBatch={5}
+        windowSize={5}
+        ItemSeparatorComponent={NotificationGap}
+        renderItem={({ item }) => (
+          <NotificationItem notification={item} onPress={() => handleItemPress(item)} />
+        )}
         ref={scrollRef}
         contentOffset={initialOffset}
         onScroll={handleScroll}
@@ -121,7 +127,7 @@ export function NotificationsScreenComponent({
             paddingBottom: spacing.bottomNavClearance + insets.bottom,
           },
         ]}
-      >
+        ListHeaderComponent={
         <NotificationFilterTabs
           filter={filter}
           onChangeFilter={setFilter}
@@ -129,8 +135,8 @@ export function NotificationsScreenComponent({
           onMarkAllRead={markAllNotificationsRead}
         />
 
-        <View style={{ gap: spacing.sm }}>
-          {filtered.length === 0 ? (
+        }
+        ListEmptyComponent={
             <GlassEmpty
               icon="Bell"
               title={isRTL ? 'هیچ اعلانی وجود ندارد' : 'All clear'}
@@ -140,24 +146,19 @@ export function NotificationsScreenComponent({
                   : 'No alerts or transmissions pending in this channel.'
               }
             />
-          ) : (
-            filtered.map((item) => (
-              <NotificationItem
-                key={item.id}
-                notification={item}
-                onPress={() => handleItemPress(item)}
-              />
-            ))
-          )}
-        </View>
-      </ScrollView>
+        }
+      />
     </View>
   );
 }
 
 export const NotificationsScreen = React.memo(NotificationsScreenComponent);
 
+const notificationKey = (item: { id: string }) => item.id;
+const NotificationGap = () => <View style={styles.gap} />;
+
 const styles = StyleSheet.create({
+  gap: { height: spacing.sm },
   container: {
     ...sharedStyles.screenContainer,
   },

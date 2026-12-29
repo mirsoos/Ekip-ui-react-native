@@ -158,13 +158,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [anim]
   );
 
+  const contextValue = useMemo(() => ({ showToast, hideToast }), [showToast, hideToast]);
+
   const activeIcon = currentToast
     ? currentToast.icon || DEFAULT_ICONS[currentToast.type]
     : 'Check';
   const accentColor = currentToast ? TYPE_COLORS[currentToast.type] : '#10b981';
 
   return (
-    <ToastContext.Provider value={{ showToast, hideToast }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
 
       {/* Global Root Floating Toast Host */}

@@ -41,9 +41,7 @@ class ApiClient {
             ...(this.authToken ? { Authorization: `Bearer ${this.authToken}` } : {}),
             ...headers,
           },
-        });
-
-        clearTimeout(timer);
+        }).finally(() => clearTimeout(timer));
 
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}: ${response.statusText}`);

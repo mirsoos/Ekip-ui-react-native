@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import React, { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   View,
   StyleSheet,
@@ -22,6 +22,7 @@ export interface ScreenLayoutProps {
   style?: StyleProp<ViewStyle>;
   screenKey?: string;
   disableAnimation?: boolean;
+  sharedBackground?: boolean;
 }
 
 export const ScreenLayout = React.memo(function ScreenLayout({
@@ -33,11 +34,12 @@ export const ScreenLayout = React.memo(function ScreenLayout({
   style,
   screenKey,
   disableAnimation = false,
+  sharedBackground = false,
 }: ScreenLayoutProps) {
   const { isDark } = useTheme();
   const isFocused = useIsFocused();
-  const contentAnim = useRef(new Animated.Value(disableAnimation ? 1 : 0)).current;
-  const headerAnim = useRef(new Animated.Value(disableAnimation ? 1 : 0)).current;
+  const [contentAnim] = useState(() => new Animated.Value(disableAnimation ? 1 : 0));
+  const [headerAnim] = useState(() => new Animated.Value(disableAnimation ? 1 : 0));
 
   useEffect(() => {
     if (disableAnimation) {
@@ -106,9 +108,15 @@ export const ScreenLayout = React.memo(function ScreenLayout({
     [headerAnim]
   );
 
+  // Visited scenes remain mounted on web. Only the focused tab should paint.
+  const hidden = sharedBackground && !isFocused;
   return (
-    <View style={[styles.container, style]}>
-      <AuroraBackground isDark={isDark} />
+    <View
+      style={[styles.container, style, hidden && styles.inactive]}
+      pointerEvents={hidden ? 'none' : 'auto'}
+      aria-hidden={hidden}
+    >
+      {!sharedBackground && <AuroraBackground isDark={isDark} />}
       <Animated.View
         style={[
           styles.contentContainer,
@@ -124,7 +132,6 @@ export const ScreenLayout = React.memo(function ScreenLayout({
       {header && (
         <Animated.View
           pointerEvents="box-none"
-          renderToHardwareTextureAndroid
           style={[
             styles.headerOverlayWrapper,
             {
@@ -148,6 +155,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     width: '100%',
   },
+  inactive: { opacity: 0 },
   contentContainer: {
     flex: 1,
     width: '100%',

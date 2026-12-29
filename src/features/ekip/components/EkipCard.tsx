@@ -15,7 +15,7 @@ import Svg, {
 import { type Group } from '@/src/types/database';
 import { GlassCard, GlassAvatar, GlassBadgeIcon } from '@/src/components/glass';
 import { Icons, type IconName } from '@/src/lib/icons';
-import { useAppData } from '@/src/lib/appData';
+import { useEkipStore } from '@/src/store/ekipStore';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 
@@ -761,10 +761,11 @@ export function EkipCardComponent({
   onPress?: () => void;
   variant?: 'default' | 'compact' | 'featured';
 }) {
-  const { requests } = useAppData();
   const { isRTL, t } = useI18n();
 
-  const myRequest = requests.find((r) => r.group_id === group.id && r.user_id === 'me');
+  const myRequest = useEkipStore((s) =>
+    s.requests.find((r) => r.group_id === group.id && r.user_id === 'me')
+  );
   const isOwner = group.owner_id === 'me';
 
   const typeLabels: Record<string, string> = {

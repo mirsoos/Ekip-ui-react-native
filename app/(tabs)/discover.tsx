@@ -17,6 +17,7 @@ export default function DiscoverRoute() {
 
   return (
     <ScreenLayout
+      sharedBackground
       header={
         <DiscoverHeader
           user={me}

@@ -15,6 +15,7 @@ export default function CreateRoute() {
 
   return (
     <ScreenLayout
+      sharedBackground
       header={
         <CreateHeader
           step={createState.step}

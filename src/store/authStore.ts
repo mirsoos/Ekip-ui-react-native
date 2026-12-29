@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { authService } from '../features/auth/services/authService';
 import { grpcClients, parseGrpcError, sessionStorage, setAuthLifecycleHandlers } from '../services/grpc';
 import { storageService } from '../services/storage/storageService';
+import { pushTokenService } from '../services/pushTokenService';
 import { useNotificationStore } from './notificationStore';
 import { useConversationStore } from './conversationStore';
 import { useUserStore } from './userStore';
@@ -181,13 +182,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   completeOnboarding: async () => {
-    await grpcClients.user.completeOnboarding({});
+    await grpcClients.user.completeOnboardingTour({});
     get().updateMe({ has_completed_tour: true });
     await storageService.setSecureItem(onboardingKey(get().me.id), '1');
     set({ isOnboarded: true });
   },
 
   logout: async () => {
+    await pushTokenService.clearCurrentDeviceToken().catch(() => {});
     await authService.logout();
     await Promise.all([
       storageService.removeSecureItem(PROFILE_CACHE_KEY),

@@ -44,9 +44,7 @@ export function NotificationsSheetComponent({
     });
   }, [notifications, filter]);
 
-  const unreadCount = useMemo(() => {
-    return notifications.filter((n) => !n.is_read).length;
-  }, [notifications]);
+  const unreadCount = useNotificationStore((s) => s.unreadCount);
 
   const handleMarkAllRead = () => {
     markAllNotificationsRead();

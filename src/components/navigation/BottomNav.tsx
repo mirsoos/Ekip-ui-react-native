@@ -16,7 +16,8 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icons, type IconName } from '../../lib/icons';
-import { useAppData } from '../../lib/appData';
+import { useAuthStore } from '../../store/authStore';
+import { useConversationStore } from '../../store/conversationStore';
 import { useTheme } from '../../lib/theme';
 import { useI18n } from '../../lib/i18n';
 import { useNotificationStore } from '@/src/store/notificationStore';
@@ -139,7 +140,7 @@ const BottomNavTabItem = React.memo(function BottomNavTabItem({
 
 export function BottomNavComponent({ active, onChange, paused = false }: BottomNavProps) {
   const insets = useSafeAreaInsets();
-  const { me, conversations } = useAppData();
+  const avatarUrl = useAuthStore((s) => s.me.avatar_url);
   const unreadNotifs = useNotificationStore((state) => state.unreadCount);
   const { colors, isDark } = useTheme();
   const { t } = useI18n();
@@ -163,9 +164,8 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
     [t]
   );
 
-  const unreadChats = useMemo(
-    () => conversations.reduce((s, c) => s + c.unread_count, 0),
-    [conversations]
+  const unreadChats = useConversationStore((state) =>
+    state.conversations.reduce((sum, c) => sum + c.unread_count, 0)
   );
   const badges: Partial<Record<TabKey, number>> = useMemo(
     () => ({
@@ -194,7 +194,6 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
 
   const [lensX] = useState(() => new Animated.Value(0));
   const [lensScale] = useState(() => new Animated.Value(active === 'create' ? 0 : 1));
-  const [createRotate] = useState(() => new Animated.Value(active === 'create' ? 1 : 0));
 
   const isDragging = useRef(false);
   const currentLensX = useRef(0);
@@ -203,6 +202,7 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
   // Entrance animation & unmount cleanup
   const [enterAnim] = useState(() => new Animated.Value(0));
   const webDragCleanupRef = useRef<(() => void) | null>(null);
+  const pendingTab = useRef<number | null>(null);
 
   useEffect(() => {
     enterAnim.setValue(0);
@@ -214,14 +214,14 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
     }).start();
 
     return () => {
+      if (pendingTab.current !== null) cancelAnimationFrame(pendingTab.current);
       webDragCleanupRef.current?.();
       webDragCleanupRef.current = null;
       enterAnim.stopAnimation();
       lensX.stopAnimation();
       lensScale.stopAnimation();
-      createRotate.stopAnimation();
     };
-  }, [enterAnim, lensX, lensScale, createRotate]);
+  }, [enterAnim, lensX, lensScale]);
 
   const enterTranslateY = useMemo(
     () =>
@@ -251,52 +251,34 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
     [lensScale, lensX]
   );
 
-  // 1. Unified Tab Transition Animation (همگام‌سازی جابجایی تب با فیزیک فنری لوکس)
+  const moveLens = useCallback((index: number) => {
+    const width = dockWidthRef.current;
+    if (width <= 0 || index < 0) return;
+    const targetX = 6 + index * ((width - 14) / 5);
+    currentLensX.current = targetX;
+    Animated.spring(lensX, { toValue: targetX, ...NAV_SPRING_CONFIG }).start();
+    Animated.spring(lensScale, {
+      toValue: tabs[index].key === 'create' ? 0 : 1,
+      ...NAV_SCALE_SPRING_CONFIG,
+    }).start();
+  }, [lensX, lensScale]);
+
   useEffect(() => {
     if (dockWidth <= 0 || isDragging.current) return;
-
-    const innerWidth = dockWidth - 14;
-    const slotW = innerWidth / 5;
-    const targetX = 6 + activeIndex * slotW;
-
-    if (Math.abs(currentLensX.current - targetX) > 0.5) {
-      currentLensX.current = targetX;
-
-      Animated.spring(createRotate, {
-        toValue: active === 'create' ? 1 : 0,
-        ...NAV_SPRING_CONFIG,
-      }).start();
-
-      if (active === 'create') {
-        Animated.parallel([
-          Animated.spring(lensX, {
-            toValue: targetX,
-            ...NAV_SPRING_CONFIG,
-          }),
-          Animated.spring(lensScale, {
-            toValue: 0,
-            ...NAV_SCALE_SPRING_CONFIG,
-          }),
-        ]).start();
-      } else {
-        Animated.parallel([
-          Animated.spring(lensScale, {
-            toValue: 1,
-            ...NAV_SCALE_SPRING_CONFIG,
-          }),
-          Animated.spring(lensX, {
-            toValue: targetX,
-            ...NAV_SPRING_CONFIG,
-          }),
-        ]).start();
-      }
-    }
-  }, [active, activeIndex, dockWidth, createRotate, lensScale, lensX]);
+    const targetX = 6 + activeIndex * ((dockWidth - 14) / 5);
+    if (Math.abs(currentLensX.current - targetX) > 0.5) moveLens(activeIndex);
+  }, [activeIndex, dockWidth, moveLens]);
 
   const handleSelectTab = useCallback(
-    (key: TabKey) => {
-      if (key === activeRef.current) return;
-      if (typeof window !== 'undefined' && 'navigator' in window && 'vibrate' in navigator) {
+    (key: TabKey, dragged = false) => {
+      if (pendingTab.current !== null) {
+        cancelAnimationFrame(pendingTab.current);
+        pendingTab.current = null;
+      } else if (key === activeRef.current) {
+        if (dragged) moveLens(activeIndexRef.current);
+        return;
+      }
+      if (typeof window !== 'undefined' && 'navigator' in window && 'vibrate' in navigator && navigator.userActivation?.hasBeenActive !== false) {
         try {
           navigator.vibrate(6);
         } catch {
@@ -304,50 +286,13 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
         }
       }
 
-      // ۱. استارت آنی انیمیشن کپسول روی ترد نیتیو
-      const targetIndex = tabs.findIndex((item) => item.key === key);
-      const w = dockWidthRef.current;
-      if (w > 0 && targetIndex !== -1) {
-        const slotW = (w - 14) / 5;
-        const targetX = 6 + targetIndex * slotW;
-        currentLensX.current = targetX;
-
-        Animated.spring(createRotate, {
-          toValue: key === 'create' ? 1 : 0,
-          ...NAV_SPRING_CONFIG,
-        }).start();
-
-        if (key === 'create') {
-          Animated.parallel([
-            Animated.spring(lensX, {
-              toValue: targetX,
-              ...NAV_SPRING_CONFIG,
-            }),
-            Animated.spring(lensScale, {
-              toValue: 0,
-              ...NAV_SCALE_SPRING_CONFIG,
-            }),
-          ]).start();
-        } else {
-          Animated.parallel([
-            Animated.spring(lensScale, {
-              toValue: 1,
-              ...NAV_SCALE_SPRING_CONFIG,
-            }),
-            Animated.spring(lensX, {
-              toValue: targetX,
-              ...NAV_SPRING_CONFIG,
-            }),
-          ]).start();
-        }
-      }
-
-      // ۲. اجرای تغییر سنگین صفحه در فریم بعدی جهت تضمین روانی ۱۲۰ فریم
-      requestAnimationFrame(() => {
-        onChange(key);
+      moveLens(tabs.findIndex((tab) => tab.key === key));
+      pendingTab.current = requestAnimationFrame(() => {
+        pendingTab.current = null;
+        if (key !== activeRef.current) onChange(key);
       });
     },
-    [onChange, createRotate, lensScale, lensX]
+    [onChange, moveLens]
   );
 
   const handleSelectTabRef = useRef(handleSelectTab);
@@ -356,8 +301,8 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
   }, [handleSelectTab]);
 
   const tabPressHandlers = useMemo(
-    () => new Map(tabs.map((tab) => [tab.key, () => handleSelectTab(tab.key)])),
-    [handleSelectTab]
+    () => new Map(tabs.map((tab) => [tab.key, () => handleSelectTabRef.current(tab.key)])),
+    []
   );
 
   // 2. Unified PanResponder for Drag & Drop (Touch on Mobile — Fixed Stale Closure!)
@@ -410,34 +355,7 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
           let droppedIndex = Math.round((finalX - 6) / slotW);
           droppedIndex = Math.max(0, Math.min(4, droppedIndex));
 
-          const chosenTab = tabs[droppedIndex].key;
-          const targetX = 6 + droppedIndex * slotW;
-          currentLensX.current = targetX;
-          handleSelectTabRef.current(chosenTab);
-
-          if (chosenTab === 'create') {
-            Animated.parallel([
-              Animated.spring(lensX, {
-                toValue: 6 + 2 * slotW,
-                ...NAV_SPRING_CONFIG,
-              }),
-              Animated.spring(lensScale, {
-                toValue: 0,
-                ...NAV_SCALE_SPRING_CONFIG,
-              }),
-            ]).start();
-          } else {
-            Animated.parallel([
-              Animated.spring(lensScale, {
-                toValue: 1,
-                ...NAV_SCALE_SPRING_CONFIG,
-              }),
-              Animated.spring(lensX, {
-                toValue: targetX,
-                ...NAV_SPRING_CONFIG,
-              }),
-            ]).start();
-          }
+          handleSelectTabRef.current(tabs[droppedIndex].key, true);
         },
         onPanResponderTerminate: () => {
           isDragging.current = false;
@@ -502,32 +420,7 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
         let droppedIndex = Math.round((finalX - 6) / slotW);
         droppedIndex = Math.max(0, Math.min(4, droppedIndex));
 
-        const chosenTab = tabs[droppedIndex].key;
-        handleSelectTab(chosenTab);
-
-        if (chosenTab === 'create') {
-          Animated.parallel([
-            Animated.spring(lensX, {
-              toValue: 6 + 2 * slotW,
-              ...NAV_SPRING_CONFIG,
-            }),
-            Animated.spring(lensScale, {
-              toValue: 0,
-              ...NAV_SCALE_SPRING_CONFIG,
-            }),
-          ]).start();
-        } else {
-          Animated.parallel([
-            Animated.spring(lensScale, {
-              toValue: 1,
-              ...NAV_SCALE_SPRING_CONFIG,
-            }),
-            Animated.spring(lensX, {
-              toValue: 6 + droppedIndex * slotW,
-              ...NAV_SPRING_CONFIG,
-            }),
-          ]).start();
-        }
+        handleSelectTab(tabs[droppedIndex].key, true);
       }
     };
 
@@ -653,7 +546,7 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
             active={tab.key === active}
             paused={paused}
             badgeCount={badges[tab.key] ?? 0}
-            avatarUrl={tab.key === 'profile' ? me?.avatar_url : undefined}
+            avatarUrl={tab.key === 'profile' ? avatarUrl : undefined}
             accentColor={colors.accentPink}
             activeTextColor={colors.textPrimary}
             inactiveColor={colors.textSecondary}

@@ -95,6 +95,7 @@ export function ProfileHeaderComponent({
       speed: 12,
       useNativeDriver: Platform.OS !== 'web',
     }).start();
+    return () => avatarEnterAnim.stopAnimation();
   }, [avatarEnterAnim, profile.id]);
 
   useEffect(() => {
@@ -130,6 +131,7 @@ export function ProfileHeaderComponent({
     });
     return () => {
       scrollY.removeListener(id);
+      capsuleAnim.stopAnimation();
     };
   }, [scrollY, capsuleAnim, onScrollOffsetChange]);
 

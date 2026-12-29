@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { messagingService } from '../features/chat/services/messagingService';
 import type { Conversation } from '../types/database';
 
+let listVersion = 0;
+
 interface ConversationState {
   conversations: Conversation[];
   isLoading: boolean;
@@ -22,9 +24,12 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
   nextCursor: undefined,
 
   fetchConversations: async () => {
+    const version = ++listVersion;
+    const before = get().conversations;
     set({ isLoading: true });
     try {
       const res = await messagingService.getConversations({ pageSize: 25 });
+      if (version !== listVersion) return;
       const mapped: Conversation[] = res.items.map((item) => ({
         id: item.id,
         type: item.type,
@@ -36,25 +41,38 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         last_message: item.lastMessage,
         last_message_at: item.lastMessageAt,
         unread_count: item.unreadCount,
+        theme_asset_id: item.themeAssetId,
       }));
+      const previous = new Map(before.map((item) => [item.id, item]));
+      const latest = get().conversations;
+      const changed = latest.filter((item) => previous.get(item.id)?.last_message_at !== item.last_message_at);
+      const changedIds = new Set(changed.map((item) => item.id));
+      const readUpdates = new Map(latest.filter((item) =>
+        previous.get(item.id)?.unread_count !== item.unread_count
+      ).map((item) => [item.id, item.unread_count]));
       set({
-        conversations: mapped,
+        conversations: [...changed, ...mapped.filter((item) => !changedIds.has(item.id)).map((item) => ({
+          ...item, unread_count: readUpdates.get(item.id) ?? item.unread_count,
+        }))],
         nextCursor: res.nextCursor,
         hasMore: res.hasMore,
         isLoading: false,
       });
     } catch (err) {
-      set({ isLoading: false });
+      if (version === listVersion) set({ isLoading: false });
       throw err;
     }
   },
 
   fetchMoreConversations: async () => {
-    const { nextCursor, hasMore, isLoading, conversations } = get();
+    const version = listVersion;
+    const { nextCursor, hasMore, isLoading } = get();
     if (!hasMore || isLoading || !nextCursor) return;
     set({ isLoading: true });
     try {
       const res = await messagingService.getConversations({ cursor: nextCursor, pageSize: 25 });
+      if (version !== listVersion) return;
+      const { conversations } = get();
       const existing = new Set(conversations.map((c) => c.id));
       const mapped = res.items
         .filter((item) => !existing.has(item.id))
@@ -69,6 +87,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
           last_message: item.lastMessage,
           last_message_at: item.lastMessageAt,
           unread_count: item.unreadCount,
+          theme_asset_id: item.themeAssetId,
         }));
       set({
         conversations: [...conversations, ...mapped],
@@ -77,7 +96,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         isLoading: false,
       });
     } catch (err) {
-      set({ isLoading: false });
+      if (version === listVersion) set({ isLoading: false });
       throw err;
     }
   },
@@ -117,6 +136,8 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     }));
   },
 
-  resetConversations: () =>
-    set({ conversations: [], isLoading: false, hasMore: false, nextCursor: undefined }),
+  resetConversations: () => {
+    listVersion++;
+    set({ conversations: [], isLoading: false, hasMore: false, nextCursor: undefined });
+  },
 }));

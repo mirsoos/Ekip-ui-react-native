@@ -15,7 +15,7 @@ import {
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppData } from '@/src/lib/appData';
+import { useEkipStore } from '@/src/store/ekipStore';
 import { GlassCard, GlassEmpty, GlassBadgeIcon, GlassButton } from '@/src/components/glass';
 import { StatBox } from '@/src/components/common/StatBox';
 import { RequestsModal } from '../components/RequestsModal';
@@ -66,7 +66,7 @@ export function ActivityScreenComponent({
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
 }) {
-  const { updateRequest } = useAppData();
+  const updateRequest = useEkipStore((s) => s.updateRequest);
   const meId = useAuthStore((s) => s.me.id);
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();

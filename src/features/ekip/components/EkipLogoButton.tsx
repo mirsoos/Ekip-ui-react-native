@@ -260,8 +260,8 @@ export const EkipLogoButton = React.memo(function EkipLogoButton({
             useNativeDriver: Platform.OS !== 'web',
           }),
         ]),
-      ]).start(() => {
-        if (isRunningRef.current) {
+      ]).start(({ finished }) => {
+        if (finished && isRunningRef.current) {
           startFloatingWave();
         }
       });
@@ -311,7 +311,8 @@ export const EkipLogoButton = React.memo(function EkipLogoButton({
         duration: paused ? 0 : 280,
         easing: Easing.out(Easing.quad),
         useNativeDriver: Platform.OS !== 'web',
-      }).start(() => {
+      }).start(({ finished }) => {
+        if (!finished) return;
         pulseBlueAnim.stopAnimation();
         pulseOrangeAnim.stopAnimation();
         pulseGreenAnim.stopAnimation();
@@ -385,6 +386,8 @@ export const EkipLogoButton = React.memo(function EkipLogoButton({
     pulseOrangeAnim,
     startFloatingWave,
   ]);
+
+  useEffect(() => () => pressAnim.stopAnimation(), [pressAnim]);
 
   const handlePressIn = () => {
     Animated.spring(pressAnim, {

@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
-import { API_BASE_URL, createIdempotencyKey, grpcClients } from '@/src/services/grpc';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { API_BASE_URL, createIdempotencyKey, grpcClients, sessionStorage } from '@/src/services/grpc';
 import type { MediaAssetGrpcDto } from '@/src/services/grpc/generated/media_pb';
 
 export const MediaUsageContext = {
@@ -21,7 +22,23 @@ export interface UploadMediaInput {
   fileName?: string | null;
 }
 
-const readUrlCache = new Map<string, string | null>();
+// Bound retained signed URLs across pages of covers, avatars and attachments.
+const MAX_READ_URLS = 256;
+const readUrlCache = new Map<string, { url: string; expires: number }>();
+const pendingReads = new Map<string, Promise<string | null>>();
+
+function mediaKey(assetId: string) {
+  return (sessionStorage.getCachedSession()?.sessionId ?? '') + ':' + assetId;
+}
+
+function rememberUrl(key: string, url: string, expires = Infinity) {
+  readUrlCache.delete(key);
+  readUrlCache.set(key, { url, expires });
+  if (readUrlCache.size > MAX_READ_URLS) {
+    const oldest = readUrlCache.keys().next();
+    if (!oldest.done) readUrlCache.delete(oldest.value);
+  }
+}
 
 function normalizeMimeType(raw?: string | null, uri?: string): string {
   const cleaned = raw?.split(';')[0]?.trim().toLowerCase();
@@ -115,26 +132,37 @@ export const mediaService = {
       ? normalizeMediaUrlForPlatform(asset.publicUrl)
       : await this.resolveMediaUrl(asset.id, true);
 
-    if (readUrl) {
-      readUrlCache.set(asset.id, readUrl);
-    }
+    if (asset.publicUrl && readUrl) rememberUrl(mediaKey(asset.id), readUrl);
 
     return { asset, readUrl };
   },
 
   async resolveMediaUrl(assetId?: string | null, forceRefresh = false): Promise<string | null> {
     if (!assetId) return null;
-    if (!forceRefresh && readUrlCache.has(assetId)) {
-      return readUrlCache.get(assetId) ?? null;
+    const key = mediaKey(assetId);
+    if (!forceRefresh) {
+      const cached = readUrlCache.get(key);
+      if (cached && cached.expires > Date.now()) {
+        rememberUrl(key, cached.url, cached.expires);
+        return cached.url;
+      }
+      const pending = pendingReads.get(key);
+      if (pending) return pending;
     }
 
-    try {
-      const res = await grpcClients.media.getMediaReadUrl({ mediaAssetId: assetId });
+    readUrlCache.delete(key);
+    const request = grpcClients.media.getMediaReadUrl({ mediaAssetId: assetId }).then((res) => {
       const url = res.readUrl ? normalizeMediaUrlForPlatform(res.readUrl) : null;
-      readUrlCache.set(assetId, url);
+      if (url && pendingReads.get(key) === request && key === mediaKey(assetId)) {
+        rememberUrl(key, url, res.expiresAtUtc ? timestampMs(res.expiresAtUtc) : Infinity);
+      }
       return url;
-    } catch {
-      return null;
+    }).catch(() => null);
+    pendingReads.set(key, request);
+    try {
+      return await request;
+    } finally {
+      if (pendingReads.get(key) === request) pendingReads.delete(key);
     }
   },
 };

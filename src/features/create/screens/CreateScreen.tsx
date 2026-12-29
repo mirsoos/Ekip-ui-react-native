@@ -14,7 +14,9 @@ import {
   BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppData } from '@/src/lib/appData';
+import { useFocusEffect } from 'expo-router';
+import { useEkipStore } from '@/src/store/ekipStore';
+import { useNotificationStore } from '@/src/store/notificationStore';
 import { GlassInput, GlassToggle } from '@/src/components/glass';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { CoverPicker } from '../components/CoverPicker';
@@ -63,7 +65,9 @@ export const CreateScreen = React.memo(
       onStateChange?: (state: { step: number; canProceed: boolean }) => void;
     }
   >(function CreateScreen({ onBack, onCreated, onStateChange }, ref) {
-    const { me, addGroup, addNotification } = useAppData();
+    const me = useAuthStore((s) => s.me);
+    const addGroup = useEkipStore((s) => s.addGroup);
+    const addNotification = useNotificationStore((s) => s.addNotification);
     const insets = useSafeAreaInsets();
     const { colors } = useTheme();
     const { t, isRTL, language } = useI18n();
@@ -109,7 +113,10 @@ export const CreateScreen = React.memo(
     // انیمیشن ورود نرم هر مرحله روی موبایل و وب (معادل کلاس animate-raise)
     const [stepAnim] = useState(() => new Animated.Value(1));
 
-    useEffect(() => {
+    const lastAnimatedStep = useRef<number | null>(null);
+    useFocusEffect(useCallback(() => {
+      if (lastAnimatedStep.current === step) return;
+      lastAnimatedStep.current = step;
       stepAnim.stopAnimation();
       stepAnim.setValue(0);
       scrollViewRef.current?.scrollTo({ y: 0, animated: false });
@@ -119,7 +126,11 @@ export const CreateScreen = React.memo(
         easing: Easing.bezier(0.16, 1, 0.3, 1),
         useNativeDriver: Platform.OS !== 'web',
       }).start();
-    }, [step, stepAnim]);
+      return () => {
+        stepAnim.stopAnimation();
+        stepAnim.setValue(1);
+      };
+    }, [step, stepAnim]));
 
     const stepTranslateY = stepAnim.interpolate({
       inputRange: [0, 1],
@@ -331,7 +342,7 @@ export const CreateScreen = React.memo(
     }, [step, onBack]);
 
     // پشتیبانی از دکمه Back فیزیکی اندروید بین مراحل ۴ گانه
-    useEffect(() => {
+    useFocusEffect(useCallback(() => {
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         if (showAI) {
           setShowAI(false);
@@ -345,7 +356,7 @@ export const CreateScreen = React.memo(
         return true;
       });
       return () => sub.remove();
-    }, [showAI, showMembersSheet, handlePrev]);
+    }, [showAI, showMembersSheet, handlePrev]));
 
     React.useImperativeHandle(
       ref,
@@ -360,17 +371,24 @@ export const CreateScreen = React.memo(
       [handleNext, handlePrev, canProceed, step]
     );
 
+    const stepReady = canProceed();
     useEffect(() => {
-      onStateChange?.({ step, canProceed: canProceed() });
-    }, [step, canProceed, onStateChange]);
+      onStateChange?.({ step, canProceed: stepReady });
+    }, [step, stepReady, onStateChange]);
+
+    const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => () => {
+      if (scrollTimer.current !== null) clearTimeout(scrollTimer.current);
+    }, []);
 
     const handleChangeGroupType = useCallback((type: GroupType) => {
+      if (scrollTimer.current !== null) clearTimeout(scrollTimer.current);
       setGroupType(type);
       if (type === 'couple') {
         setInitialMembers((prev) => (prev.length > 1 ? [prev[0]] : prev));
       }
       if (type !== 'solo') {
-        setTimeout(() => {
+        scrollTimer.current = setTimeout(() => {
           scrollViewRef.current?.scrollToEnd({ animated: true });
         }, 120);
       }

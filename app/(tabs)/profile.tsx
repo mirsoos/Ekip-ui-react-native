@@ -12,6 +12,7 @@ export default function ProfileRoute() {
 
   return (
     <ScreenLayout
+      sharedBackground
       header={
         <ProfileHeader
           profile={me}

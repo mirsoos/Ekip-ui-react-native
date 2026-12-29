@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, FlatList, Platform, TouchableOpacity, StyleSheet } from 'react-native';
 import { GlassCard, GlassAvatar } from '@/src/components/glass';
 import { Icons } from '@/src/lib/icons';
 import { useTheme } from '@/src/lib/theme';
@@ -21,7 +21,10 @@ export function EkipMembersSection({
 }) {
   const { colors } = useTheme();
   const { isRTL } = useI18n();
-  const activeMembers = members.filter((m) => m.status === 'active');
+  const activeMembers = React.useMemo(
+    () => members.filter((m) => m.status === 'active' && m.profile),
+    [members]
+  );
 
   return (
     <GlassCard style={styles.card}>
@@ -46,17 +49,22 @@ export function EkipMembersSection({
             : 'Members of this Ekip are private.'}
         </Text>
       ) : (
-        <ScrollView
+        <FlatList
+          data={activeMembers}
+          keyExtractor={memberKey}
+          getItemLayout={memberLayout}
+          initialNumToRender={6}
+          maxToRenderPerBatch={5}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 12, paddingVertical: 4, flexDirection: isRTL ? 'row-reverse' : 'row' }}
-        >
-        {activeMembers.map((m) => {
+          renderItem={({ item: m }) => {
           const profile = m.profile;
           if (!profile) return null;
           return (
             <TouchableOpacity
-              key={m.id}
               activeOpacity={0.75}
               onPress={() => onOpenProfile(profile.id)}
               style={styles.memberItem}
@@ -76,12 +84,17 @@ export function EkipMembersSection({
               </Text>
             </TouchableOpacity>
           );
-        })}
-        </ScrollView>
+          }}
+        />
       )}
     </GlassCard>
   );
 }
+
+const memberKey = (member: GroupMember) => member.id;
+const memberLayout = (_: unknown, index: number) => ({
+  length: 52, offset: index * (52 + 12), index,
+});
 
 const styles = StyleSheet.create({
   card: {

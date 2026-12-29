@@ -185,6 +185,12 @@ export const TactileSegmented = React.memo(function TactileSegmented({
   const isDragging = useRef(false);
   const dragStartRef = useRef(0);
   const currentPosRef = useRef(0);
+  const pendingSelection = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (pendingSelection.current !== null) cancelAnimationFrame(pendingSelection.current);
+    slideAnim.stopAnimation();
+    pressScaleAnim.stopAnimation();
+  }, [slideAnim, pressScaleAnim]);
 
   // محاسبه موقعیت افقی تب فعال با احتساب جهت LTR/RTL
   // کسر 2px بابت borderWidth=1 در طرفین و 8px بابت مارجین 4px در چپ و راست
@@ -222,7 +228,10 @@ export const TactileSegmented = React.memo(function TactileSegmented({
 
   const selectTab = useCallback(
     (newVal: string) => {
-      if (newVal === value) return;
+      if (pendingSelection.current !== null) {
+        cancelAnimationFrame(pendingSelection.current);
+        pendingSelection.current = null;
+      } else if (newVal === value) return;
       triggerHaptic();
 
       // ۱. استارت آنی انیمیشن روی لایه بومی/GPU قبل از درگیر شدن JS
@@ -238,8 +247,9 @@ export const TactileSegmented = React.memo(function TactileSegmented({
       }
 
       // ۲. موکول کردن آپدیت سنگین والد به فریم بعدی جهت حفظ ۱۲۰/۶۰ فریم پیوسته
-      requestAnimationFrame(() => {
-        onChange(newVal);
+      pendingSelection.current = requestAnimationFrame(() => {
+        pendingSelection.current = null;
+        if (newVal !== value) onChange(newVal);
       });
     },
     [value, triggerHaptic, getSlotX, slideAnim, onChange]
@@ -274,7 +284,7 @@ export const TactileSegmented = React.memo(function TactileSegmented({
   }, [activeIndex, containerWidth, getSlotX, slideAnim]);
 
   // رویدادهای درگ و دراپ اختصاصی (Gesture Lock جهت جلوگیری از تداخل با اسکرول عمودی)
-  const panResponder = useRef(
+  const [panResponder] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onStartShouldSetPanResponderCapture: () => false,
@@ -362,7 +372,7 @@ export const TactileSegmented = React.memo(function TactileSegmented({
         snapToActive();
       },
     })
-  ).current;
+  );
 
   const handleLayout = useCallback(
     (e: LayoutChangeEvent) => {
