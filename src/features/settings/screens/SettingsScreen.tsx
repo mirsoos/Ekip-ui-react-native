@@ -11,6 +11,7 @@ import {
   Platform,
   BackHandler,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppData } from '@/src/lib/appData';
 import { GlassCard, GlassListItem, GlassButton, GlassAvatar } from '@/src/components/glass';
@@ -121,33 +122,54 @@ export function SettingsScreenComponent({
           styles.scrollContent,
           {
             paddingTop: getSinglePillContentPaddingTop(insets.top),
-            paddingBottom: spacing.bottomNavClearance + insets.bottom,
+            paddingBottom: spacing.lg + insets.bottom,
           },
         ]}
       >
         {/* Profile Card Shortcut */}
-        <TouchableOpacity activeOpacity={0.8} onPress={onOpenPersonalInfo}>
-          <GlassCard style={[styles.profileCard, { flexDirection: rowDir }]}>
-            <GlassAvatar
-              user={me}
-              src={me.avatar_url}
-              name={`${me.first_name} ${me.last_name}`}
-              size={54}
-            />
-            <View style={[{ flex: 1 }, textSpacing]}>
-              <Text
-                style={[styles.profileName, { color: colors.textPrimary, textAlign }]}
-                numberOfLines={1}
-              >
+        <GlassCard
+          style={[
+            styles.profileCard,
+            {
+              flexDirection: rowDir,
+              backgroundColor: me.banner_url ? colors.glassThinBg : colors.glassCardBg,
+            },
+          ]}
+        >
+          {me.banner_url ? (
+            <>
+              <Image
+                source={{ uri: me.banner_url }}
+                style={[StyleSheet.absoluteFill, styles.profileCoverImage]}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={200}
+              />
+              <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.glassThinBg }]} />
+            </>
+          ) : null}
+          <GlassAvatar
+            user={me}
+            src={me.avatar_url}
+            name={`${me.first_name} ${me.last_name}`}
+            size={54}
+          />
+          <View style={[styles.profileTags, textSpacing, { alignItems: isRTL ? 'flex-start' : 'flex-end' }]}>
+            <View style={[styles.profileTag, { backgroundColor: colors.glassTagBg, borderColor: colors.glassBorderStrong }]}>
+              <Text style={[styles.profileNameTagText, { color: colors.textPrimary, textAlign }]} numberOfLines={1}>
                 {me.first_name} {me.last_name}
               </Text>
-              <Text style={[styles.profileHandle, { color: colors.textTertiary, textAlign }]}>
-                @{me.username} · {me.job}
+            </View>
+            <View style={[styles.profileTag, { backgroundColor: colors.glassTagBg, borderColor: colors.glassBorderStrong }]}>
+              <Text
+                style={[styles.profileUsernameTagText, { color: colors.textSecondary, writingDirection: 'ltr' }]}
+                numberOfLines={1}
+              >
+                @{me.username}
               </Text>
             </View>
-            <ChevronIcon size={18} color={colors.textTertiary} />
-          </GlassCard>
-        </TouchableOpacity>
+          </View>
+        </GlassCard>
 
         {/* Tier-1 / Ekip Plus Banner */}
         <TouchableOpacity
@@ -195,12 +217,12 @@ export function SettingsScreenComponent({
                     style={[
                       styles.verifiedBadge,
                       {
-                        backgroundColor: colors.glassPillBg,
-                        borderColor: colors.glassBorderActive,
+                        backgroundColor: me.is_verified ? `${colors.success}20` : colors.glassPillBg,
+                        borderColor: me.is_verified ? `${colors.success}66` : colors.glassBorder,
                       },
                     ]}
                   >
-                    <Text style={styles.verifiedText}>
+                    <Text style={[styles.verifiedText, { color: me.is_verified ? colors.success : colors.textSecondary }]}>
                       {me.is_verified ? t('common.verified') : isRTL ? 'در انتظار' : 'Pending'}
                     </Text>
                   </View>
@@ -254,12 +276,12 @@ export function SettingsScreenComponent({
                     style={[
                       styles.langBadge,
                       {
-                        backgroundColor: colors.glassPillBg,
-                        borderColor: colors.glassBorderActive,
+                        backgroundColor: colors.glassThinBg,
+                        borderColor: colors.glassBorder,
                       },
                     ]}
                   >
-                    <Text style={styles.langText}>
+                    <Text style={[styles.langText, { color: colors.textSecondary }]}>
                       {language === 'fa' ? '🇮🇷 فارسی' : '🇺🇸 English'}
                     </Text>
                   </View>
@@ -348,7 +370,7 @@ export function SettingsScreenComponent({
         </View>
 
         {/* Danger Zone */}
-        <View style={{ marginTop: spacing.xxl, marginBottom: spacing.huge }}>
+        <View style={{ marginTop: spacing.xxl }}>
           <GlassButton variant="danger" fullWidth onPress={onSignOut} icon="LogOut">
             {t('settings.signOut')}
           </GlassButton>
@@ -465,20 +487,35 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: spacing.screenPadding,
-    paddingBottom: spacing.huge,
+    paddingBottom: spacing.lg,
   },
   profileCard: {
     ...sharedStyles.row,
     padding: spacing.md,
     borderRadius: radii.xl,
   },
-  profileName: {
-    fontSize: 16,
+  profileCoverImage: {
+    opacity: 0.6,
+  },
+  profileTags: {
+    flex: 1,
+    minWidth: 0,
+    gap: spacing.xs,
+  },
+  profileTag: {
+    maxWidth: '100%',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xxs,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  profileNameTagText: {
+    fontSize: 14,
     fontWeight: '700',
   },
-  profileHandle: {
-    fontSize: 12,
-    marginTop: spacing.xxs,
+  profileUsernameTagText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   plusCard: {
     ...sharedStyles.row,
@@ -512,7 +549,6 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   verifiedText: {
-    color: brandColors.brandPink,
     fontSize: 10,
     fontWeight: '700',
   },
@@ -544,7 +580,6 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.xxs,
   },
   langText: {
-    color: brandColors.brandBlue,
     fontSize: 11,
     fontWeight: '700',
   },

@@ -45,6 +45,7 @@ export const darkThemeColors = {
   glassCardBg: 'rgba(255, 255, 255, 0.06)',
   glassCardHoverBg: 'rgba(255, 255, 255, 0.09)',
   glassThickBg: 'rgba(11, 14, 23, 0.96)',
+  glassTagBg: 'rgba(11, 14, 23, 0.72)',
   glassThinBg: 'rgba(255, 255, 255, 0.06)',
   glassModalBg: 'rgba(13, 16, 26, 0.97)',
   glassInputBg: 'rgba(255, 255, 255, 0.05)',
@@ -100,6 +101,7 @@ export const lightThemeColors = {
   glassCardBg: 'rgba(255, 255, 255, 0.92)',
   glassCardHoverBg: 'rgba(255, 255, 255, 0.98)',
   glassThickBg: 'rgba(255, 255, 255, 0.96)',
+  glassTagBg: 'rgba(255, 255, 255, 0.78)',
   glassThinBg: 'rgba(255, 255, 255, 0.50)',
   glassModalBg: 'rgba(255, 255, 255, 0.98)',
   glassInputBg: 'rgba(255, 255, 255, 0.80)',
@@ -153,6 +155,7 @@ export interface ThemeColorsType {
   readonly glassCardBg: string;
   readonly glassCardHoverBg: string;
   readonly glassThickBg: string;
+  readonly glassTagBg: string;
   readonly glassThinBg: string;
   readonly glassModalBg: string;
   readonly glassInputBg: string;
