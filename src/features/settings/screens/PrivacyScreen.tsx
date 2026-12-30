@@ -1,6 +1,7 @@
 // --- START OF FILE PrivacyScreen.tsx ---
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, BackHandler, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassCard, GlassButton, GlassAvatar } from '@/src/components/glass';
@@ -13,8 +14,11 @@ import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
-import { profileService } from '@/src/features/profile/services/profileService';
+import { profileQueries, useUserRelationMutations } from '@/src/features/profile/services/profileQueries';
 import { useAuthStore } from '@/src/store/authStore';
+import { sessionStorage } from '@/src/services/grpc/sessionStorage';
+import { useUserMutations } from '@/src/features/auth/services/userMutations';
+import { useMyProfilePrivacyQuery } from '@/src/features/auth/services/userQueries';
 
 interface PrivacyScreenProps {
   onBack: () => void;
@@ -40,55 +44,41 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
   const { isRTL, language, t } = useI18n();
   const { showToast } = useToast();
   const myUserId = useAuthStore((s) => s.me.id);
+  const sessionId = sessionStorage.getCachedSession()?.userId === myUserId ? sessionStorage.getCachedSession()?.sessionId ?? '' : '';
+  const { updateProfilePrivacy } = useUserMutations(myUserId, sessionId);
+  const myPrivacyQuery = useMyProfilePrivacyQuery(myUserId, sessionId);
+  const refetchMyPrivacy = myPrivacyQuery.refetch;
+  const blockedUsersQuery = useQuery({
+    ...profileQueries.blockedUsers(myUserId || 'unavailable', { pageSize: 50 }),
+    enabled: Boolean(myUserId),
+  });
+  const { unblockUser } = useUserRelationMutations(myUserId);
 
   const [ghostMode, setGhostMode] = useState(false);
   const [privateProfile, setPrivateProfile] = useState(false);
-  const [discoverySearch, setDiscoverySearch] = useState(true);
-  const [showOnlineStatus, setShowOnlineStatus] = useState(true);
+  const [discoverySearchOverride, setDiscoverySearchOverride] = useState<boolean | undefined>(undefined);
+  const [showOnlineStatusOverride, setShowOnlineStatusOverride] = useState<boolean | undefined>(undefined);
+  const discoverySearch = discoverySearchOverride ?? myPrivacyQuery.data?.isSearchable ?? true;
+  const showOnlineStatus = showOnlineStatusOverride ?? myPrivacyQuery.data?.showLastSeen ?? true;
   const [showInAttendeeList, setShowInAttendeeList] = useState(true);
-
-  useEffect(() => {
-    if (!myUserId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await profileService.getUserProfile(myUserId);
-        if (cancelled) return;
-        setDiscoverySearch(res.isSearchable);
-        setShowOnlineStatus(res.showLastSeen);
-      } catch {
-        // Keep default display values when privacy lookup fails.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [myUserId]);
 
   const persistPrivacy = useCallback(
     async (next: { isSearchable?: boolean; showLastSeen?: boolean }) => {
       try {
-        await profileService.updateProfilePrivacy(next);
+        await updateProfilePrivacy.mutateAsync(next);
       } catch (err) {
         showToast(parseGrpcError(err, language).message, 'error');
-        // Reload actual values on failure.
-        if (myUserId) {
-          profileService
-            .getUserProfile(myUserId)
-            .then((res) => {
-              setDiscoverySearch(res.isSearchable);
-              setShowOnlineStatus(res.showLastSeen);
-            })
-            .catch(() => {});
-        }
+        setDiscoverySearchOverride(undefined);
+        setShowOnlineStatusOverride(undefined);
+        void refetchMyPrivacy();
       }
     },
-    [language, myUserId, showToast]
+    [language, refetchMyPrivacy, showToast, updateProfilePrivacy]
   );
 
   const handleToggleSearchable = useCallback(
     (val: boolean) => {
-      setDiscoverySearch(val);
+      setDiscoverySearchOverride(val);
       void persistPrivacy({ isSearchable: val });
     },
     [persistPrivacy]
@@ -96,7 +86,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
 
   const handleToggleLastSeen = useCallback(
     (val: boolean) => {
-      setShowOnlineStatus(val);
+      setShowOnlineStatusOverride(val);
       void persistPrivacy({ showLastSeen: val });
     },
     [persistPrivacy]
@@ -108,8 +98,17 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
   const [inviteAudience, setInviteAudience] = useState<InviteAudience>('verified');
 
   const [showBlockedSheet, setShowBlockedSheet] = useState(false);
-  const [blockedList, setBlockedList] = useState<BlockedUser[]>([]);
-  const [blockedListState, setBlockedListState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const blockedList: BlockedUser[] = (blockedUsersQuery.data?.items ?? []).map((item) => ({
+    id: item.userId,
+    name: `${item.firstName} ${item.lastName}`.trim() || item.username,
+    username: item.username,
+    avatar: item.avatarUrl ?? '',
+  }));
+  const blockedListState = blockedUsersQuery.isLoading
+    ? 'loading'
+    : blockedUsersQuery.isError
+      ? 'error'
+      : 'ready';
   const ChevronIcon = isRTL ? Icons.ChevronLeft : Icons.ChevronRight;
 
   useEffect(() => {
@@ -126,37 +125,14 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
     };
   }, [onBack, showBlockedSheet]);
 
-  const loadBlockedUsers = useCallback(async () => {
-    setBlockedListState('loading');
-    try {
-      const result = await profileService.getBlockedUsers({ pageSize: 50 });
-      setBlockedList(result.items.map((item) => ({
-        id: item.userId,
-        name: `${item.firstName} ${item.lastName}`.trim() || item.username,
-        username: item.username,
-        avatar: item.avatarUrl ?? '',
-      })));
-      setBlockedListState('ready');
-    } catch (err) {
-      setBlockedListState('error');
-      showToast(parseGrpcError(err, language).message, 'error');
-    }
-  }, [language, showToast]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => void loadBlockedUsers(), 0);
-    return () => clearTimeout(timer);
-  }, [loadBlockedUsers]);
-
   const handleUnblockUser = useCallback(async (id: string, name: string) => {
     try {
-      await profileService.unblockUser(id);
-      setBlockedList((prev) => prev.filter((user) => user.id !== id));
+      await unblockUser.mutateAsync(id);
       showToast(isRTL ? `مسدودی کاربر «${name}» برداشته شد` : `Unblocked ${name}`, 'success');
     } catch (err) {
       showToast(parseGrpcError(err, language).message, 'error');
     }
-  }, [isRTL, language, showToast]);
+  }, [unblockUser, isRTL, language, showToast]);
 
   const dmOptions = useMemo(
     () => [
@@ -425,7 +401,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
             style={[styles.blockedRow, { flexDirection: rowDir }]}
             onPress={() => {
               setShowBlockedSheet(true);
-              void loadBlockedUsers();
+              void blockedUsersQuery.refetch().catch(() => {});
             }}
           >
             <View style={[styles.iconBox, { backgroundColor: colors.glassPillBg }]}>
@@ -462,7 +438,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
               <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
                 {isRTL ? 'بارگذاری فهرست مسدودشدگان ناموفق بود.' : 'Could not load blocked users.'}
               </Text>
-              <GlassButton variant="secondary" size="sm" onPress={() => void loadBlockedUsers()}>
+              <GlassButton variant="secondary" size="sm" onPress={() => void blockedUsersQuery.refetch().catch(() => {})}>
                 {isRTL ? 'تلاش دوباره' : 'Retry'}
               </GlassButton>
             </View>

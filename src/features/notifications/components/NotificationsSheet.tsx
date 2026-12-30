@@ -8,7 +8,9 @@ import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { NotificationItem } from './NotificationItem';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
-import { useNotificationStore } from '@/src/store/notificationStore';
+import { useAuthStore } from '@/src/store/authStore';
+import { useNotificationMutations } from '../services/notificationMutations';
+import { useNotificationPages, useUnreadNotificationCount } from '../services/notificationQueries';
 import type { Group } from '@/src/types/database';
 
 export function NotificationsSheetComponent({
@@ -24,18 +26,20 @@ export function NotificationsSheetComponent({
   onOpenGroup?: (group: Group) => void;
   onOpenSettings?: () => void;
 }) {
-  const notifications = useNotificationStore((s) => s.notifications);
-  const fetchNotifications = useNotificationStore((s) => s.fetchNotifications);
-  const markNotificationRead = useNotificationStore((s) => s.markNotificationRead);
-  const markAllNotificationsRead = useNotificationStore((s) => s.markAllNotificationsRead);
+  const userId = useAuthStore((s) => s.me.id);
+  const pageQueries = useNotificationPages(userId, [undefined], open);
+  const pageItems = pageQueries[0]?.data?.items;
+  const notifications = useMemo(() => pageItems ?? [], [pageItems]);
+  const unreadCount = useUnreadNotificationCount(userId).data ?? 0;
+  const { markAsRead: markNotificationRead, markAllAsRead: markAllNotificationsRead } = useNotificationMutations(userId);
   const { t, isRTL } = useI18n();
   const { showToast } = useToast();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
+  const refetchNotifications = pageQueries[0]?.refetch;
   useEffect(() => {
-    if (!open) return;
-    fetchNotifications({ unreadOnly: false }).catch(() => {});
-  }, [open, fetchNotifications]);
+    if (open) void refetchNotifications?.();
+  }, [open, refetchNotifications]);
 
   const filtered = useMemo(() => {
     return notifications.filter((n) => {
@@ -44,15 +48,12 @@ export function NotificationsSheetComponent({
     });
   }, [notifications, filter]);
 
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
-
   const handleMarkAllRead = () => {
-    markAllNotificationsRead();
-    showToast(t('notifications.markedAllToast'));
+    void markAllNotificationsRead().then(() => showToast(t('notifications.markedAllToast'))).catch(() => {});
   };
 
   const handleItemPress = (n: (typeof notifications)[0]) => {
-    markNotificationRead(n.id);
+    void markNotificationRead(n.id).catch(() => {});
     if (n.type === 'chat' && onOpenConversation) {
       onClose();
       onOpenConversation(n.id);

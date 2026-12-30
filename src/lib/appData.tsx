@@ -1,13 +1,13 @@
 import React, { createContext, useContext, useState, useCallback, useMemo, type ReactNode } from 'react';
 import type {
-  Profile, Group, GroupMember, GroupRequest, Conversation, Message,
+  Profile, Group, GroupMember, GroupRequest, Message,
   Notification, Badge, Mission, Friendship,
 } from '../types/database';
 import { useAuthStore } from '../store/authStore';
 import { useEkipStore } from '../store/ekipStore';
-import { useNotificationStore } from '../store/notificationStore';
 import { useUserStore } from '../store/userStore';
-import { useConversationStore } from '../store/conversationStore';
+import { useNotificationMutations } from '../features/notifications/services/notificationMutations';
+import { addLocalNotification } from '../features/notifications/services/notificationQueries';
 
 interface AppData {
   me: Profile;
@@ -15,9 +15,7 @@ interface AppData {
   groups: Group[];
   members: GroupMember[];
   requests: GroupRequest[];
-  conversations: Conversation[];
   messages: Record<string, Message[]>;
-  notifications: Notification[];
   badges: Badge[];
   missions: Mission[];
   friends: Friendship[];
@@ -26,7 +24,6 @@ interface AppData {
   addRequest: (r: GroupRequest) => void;
   updateRequest: (id: string, status: GroupRequest['status']) => void;
   addMessage: (convId: string, body: string) => void;
-  markConversationRead: (convId: string) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   addFriend: (friendId: string) => void;
@@ -41,6 +38,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Zustand Store integrations
   const me = useAuthStore((s) => s.me);
   const updateMe = useAuthStore((s) => s.updateMe);
+  const { markAsRead, markAllAsRead } = useNotificationMutations(me.id);
 
   const groups = useEkipStore((s) => s.groups);
   const requests = useEkipStore((s) => s.requests);
@@ -48,10 +46,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const addRequest = useEkipStore((s) => s.addRequest);
   const updateRequest = useEkipStore((s) => s.updateRequest);
 
-  const notifications = useNotificationStore((s) => s.notifications);
-  const markNotificationRead = useNotificationStore((s) => s.markNotificationRead);
-  const markAllNotificationsRead = useNotificationStore((s) => s.markAllNotificationsRead);
-  const addNotification = useNotificationStore((s) => s.addNotification);
+  const markNotificationRead = useCallback((id: string) => { void markAsRead(id).catch(() => {}); }, [markAsRead]);
+  const markAllNotificationsRead = useCallback(() => { void markAllAsRead().catch(() => {}); }, [markAllAsRead]);
+  const addNotification = useCallback((notification: Omit<Notification, 'id' | 'user_id' | 'created_at' | 'is_read'>) => {
+    addLocalNotification(me.id, notification);
+  }, [me.id]);
 
   const profiles = useUserStore((s) => s.profiles);
   const badges = useUserStore((s) => s.badges);
@@ -60,9 +59,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const addFriend = useUserStore((s) => s.addFriend);
   const updateFriend = useUserStore((s) => s.updateFriend);
 
-  // Conversation state is sourced from the backend via conversationStore.
-  const conversations = useConversationStore((s) => s.conversations);
-  const markConversationReadLocal = useConversationStore((s) => s.markConversationReadLocal);
   const [messages] = useState<Record<string, Message[]>>({});
   const members = useMemo<GroupMember[]>(() => [], []);
 
@@ -73,13 +69,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const markConversationRead = useCallback(
-    (convId: string) => {
-      markConversationReadLocal(convId);
-    },
-    [markConversationReadLocal]
-  );
-
   const value = useMemo(
     () => ({
       me,
@@ -87,9 +76,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       groups,
       members,
       requests,
-      conversations,
       messages,
-      notifications,
       badges,
       missions,
       friends,
@@ -97,7 +84,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       addRequest,
       updateRequest,
       addMessage,
-      markConversationRead,
       markNotificationRead,
       markAllNotificationsRead,
       addFriend,
@@ -111,9 +97,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       groups,
       members,
       requests,
-      conversations,
       messages,
-      notifications,
       badges,
       missions,
       friends,
@@ -121,7 +105,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       addRequest,
       updateRequest,
       addMessage,
-      markConversationRead,
       markNotificationRead,
       markAllNotificationsRead,
       addFriend,

@@ -1,39 +1,29 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { View, ActivityIndicator } from 'react-native';
-import { useLocalSearchParams, useRouter, Redirect } from 'expo-router';
+import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { EkipDetail, EkipDetailHeader, type EkipDetailHandle } from '@/src/features/ekip';
-import { ekipService } from '@/src/features/ekip/services/ekipService';
 import { ScreenLayout } from '@/src/components/common/ScreenLayout';
 import { useEkipStore } from '@/src/store/ekipStore';
+import { useAuthStore } from '@/src/store/authStore';
+import { ekipQueryKeys, useEkipDetails } from '@/src/features/ekip/services/ekipQueries';
+import { queryClient } from '@/src/services/queryClient';
 
 export default function GroupDetailRoute() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const groupId = typeof id === 'string' ? id : id?.[0];
-  const group = useEkipStore((s) => s.groups.find((g) => g.id === groupId));
-  const upsertGroup = useEkipStore((s) => s.upsertGroup);
+  const userId = useAuthStore((s) => s.me.id);
+  const cachedGroup = useEkipStore((s) => s.groups.find((g) => g.id === groupId));
   const detailRef = useRef<EkipDetailHandle>(null);
-  const [loading, setLoading] = useState(!group);
-  const requestedIdRef = useRef<string | null>(null);
+  const detailQuery = useEkipDetails(userId, groupId ?? '');
+  const group = detailQuery.data ?? cachedGroup;
 
-  useEffect(() => {
-    if (!groupId || requestedIdRef.current === groupId) return;
-    requestedIdRef.current = groupId;
-    let cancelled = false;
-    (async () => {
-      try {
-        const fresh = await ekipService.getEkipDetails(groupId);
-        if (!cancelled) upsertGroup(fresh);
-      } catch {
-        // Keep the cached group (if any) when detail lookup fails.
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [groupId, upsertGroup]);
+  useFocusEffect(React.useCallback(() => {
+    if (!userId || !groupId) return;
+    void queryClient.refetchQueries({ queryKey: ekipQueryKeys.details(userId, groupId), exact: true, type: 'active' });
+  }, [groupId, userId]));
+
+  const loading = !group && detailQuery.isPending;
 
   if (!group && !loading) return <Redirect href="/(tabs)/discover" />;
 

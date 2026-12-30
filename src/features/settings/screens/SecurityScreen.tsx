@@ -1,6 +1,6 @@
 // --- START OF FILE SecurityScreen.tsx ---
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -18,7 +18,11 @@ import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
-import { authService, OtpChannel } from '@/src/features/auth/services/authService';
+import { OtpChannel } from '@/src/features/auth/services/authService';
+import { sessionStorage } from '@/src/services/grpc/sessionStorage';
+import { useAuthStore } from '@/src/store/authStore';
+import { useAccountOverviewQuery, useActiveSessionsQuery, useSecuritySettingsQuery } from '@/src/features/auth/services/userQueries';
+import { useUserMutations } from '@/src/features/auth/services/userMutations';
 import { parseGrpcError } from '@/src/services/grpc';
 
 interface SecurityScreenProps {
@@ -59,14 +63,32 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
   const { colors } = useTheme();
   const { isRTL, language, t } = useI18n();
   const { showToast } = useToast();
+  const userId = useAuthStore((s) => s.me.id);
+  const sessionId = sessionStorage.getCachedSession()?.userId === userId ? sessionStorage.getCachedSession()?.sessionId ?? '' : '';
+  const accountOverview = useAccountOverviewQuery(userId, sessionId).data;
+  const securityQuery = useSecuritySettingsQuery(userId, sessionId);
+  const sessionsQuery = useActiveSessionsQuery(userId, sessionId, { pageSize: 25 });
+  const { requestTwoFactorOtp, setTwoFactorWithOtp, revokeSession, changePassword } = useUserMutations(userId, sessionId);
+  const security = securityQuery.data;
 
   const [passkeyRegistered, setPasskeyRegistered] = useState(false);
-  const [security, setSecurity] = useState<Awaited<ReturnType<typeof authService.getMyAccountOverview>> | null>(null);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [loginAlerts, setLoginAlerts] = useState(false);
 
-  const [devices, setDevices] = useState<ActiveDevice[]>([]);
-  const [isLoadingSessions, setIsLoadingSessions] = useState(true);
+  const devices = useMemo<ActiveDevice[]>(() => (sessionsQuery.data?.items ?? []).map((item, idx) => {
+    const type: ActiveDevice['type'] = item.deviceType === 2 ? 'laptop' : item.deviceType === 3 ? 'tablet' : 'phone';
+    return {
+      id: item.sessionId,
+      name: item.deviceName || (isRTL ? `دستگاه ${idx + 1}` : `Device ${idx + 1}`),
+      platform: item.appVersion ? `${isRTL ? 'نسخه' : 'v'}${item.appVersion}` : item.deviceId,
+      location: item.ipAddress || '',
+      ip: item.ipAddress || '',
+      lastActive: item.lastActiveAtIso ? new Date(item.lastActiveAtIso).toLocaleString(isRTL ? 'fa-IR' : 'en-US') : '',
+      isCurrent: idx === 0,
+      type,
+    };
+  }), [isRTL, sessionsQuery.data]);
+  const isLoadingSessions = sessionsQuery.isLoading;
 
   const [showPasswordSheet, setShowPasswordSheet] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -99,55 +121,10 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
     };
   }, [onBack, showPasswordSheet, showRecoverySheet]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setIsLoadingSessions(true);
-      try {
-        const res = await authService.getActiveSessions({ pageSize: 25 });
-        if (cancelled) return;
-        const mapped: ActiveDevice[] = res.items.map((item, idx) => {
-          const type: ActiveDevice['type'] =
-            item.deviceType === 2 ? 'laptop' : item.deviceType === 3 ? 'tablet' : 'phone';
-          return {
-            id: item.sessionId,
-            name: item.deviceName || (isRTL ? `دستگاه ${idx + 1}` : `Device ${idx + 1}`),
-            platform: item.appVersion
-              ? `${isRTL ? 'نسخه' : 'v'}${item.appVersion}`
-              : item.deviceId,
-            location: item.ipAddress || '',
-            ip: item.ipAddress || '',
-            lastActive: item.lastActiveAtIso
-              ? new Date(item.lastActiveAtIso).toLocaleString(isRTL ? 'fa-IR' : 'en-US')
-              : '',
-            isCurrent: idx === 0,
-            type,
-          };
-        });
-        setDevices(mapped);
-      } catch (err) {
-        if (!cancelled) showToast(parseGrpcError(err, language).message, 'error');
-      } finally {
-        if (!cancelled) setIsLoadingSessions(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isRTL, language, showToast]);
-
-  useEffect(() => {
-    let cancelled = false;
-    authService.getMyAccountOverview()
-      .then((settings) => { if (!cancelled) setSecurity(settings); })
-      .catch((err) => { if (!cancelled) showToast(parseGrpcError(err, language).message, 'error'); });
-    return () => { cancelled = true; };
-  }, [language, showToast]);
-
   const handleToggleTwoFactor = async (nextValue: boolean) => {
     try {
       if (!security) return;
-      await authService.requestTwoFactorOtp(security.phoneNumber ? OtpChannel.SMS : OtpChannel.EMAIL);
+      await requestTwoFactorOtp.mutateAsync(security.hasPhone ? OtpChannel.SMS : OtpChannel.EMAIL);
       setPendingTwoFactorEnable(nextValue);
       setTwoFactorCode('');
       setShow2faSheet(true);
@@ -163,8 +140,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
     }
     setIsSubmitting2fa(true);
     try {
-      await authService.setTwoFactorWithOtp(twoFactorCode, pendingTwoFactorEnable);
-      setSecurity((prev) => prev && { ...prev, twoFactorEnabled: pendingTwoFactorEnable });
+      await setTwoFactorWithOtp.mutateAsync({ code: twoFactorCode, enable: pendingTwoFactorEnable });
       setShow2faSheet(false);
       setTwoFactorCode('');
       showToast(
@@ -185,8 +161,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
 
   const handleRevokeDevice = async (id: string, name: string) => {
     try {
-      await authService.revokeSession(id);
-      setDevices((prev) => prev.filter((d) => d.id !== id));
+      await revokeSession.mutateAsync(id);
       showToast(isRTL ? `نشست دستگاه «${name}» پایان یافت` : `Session on ${name} revoked`);
     } catch (err) {
       showToast(parseGrpcError(err, language).message, 'error');
@@ -204,7 +179,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
     }
     setIsPasswordResetBusy(true);
     try {
-      const res = await authService.changePassword({ currentPassword, newPassword });
+      const { value: res } = await changePassword.mutateAsync({ currentPassword, newPassword });
       setShowPasswordSheet(false);
       setCurrentPassword('');
       setNewPassword('');
@@ -356,7 +331,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
                 {isRTL ? 'شماره موبایل' : 'Phone number'}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {security?.phoneNumber || (isRTL ? 'ثبت نشده' : 'Not added')}
+                {accountOverview?.phoneNumber || (isRTL ? 'ثبت نشده' : 'Not added')}
               </Text>
             </View>
           </View>
@@ -370,7 +345,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
                 {isRTL ? 'ایمیل حساب' : 'Account email'}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {security?.email || (isRTL ? 'ثبت نشده' : 'Not added')}
+                {accountOverview?.email || (isRTL ? 'ثبت نشده' : 'Not added')}
               </Text>
             </View>
           </View>
@@ -389,7 +364,7 @@ export function SecurityScreen({ onBack }: SecurityScreenProps) {
                 {isRTL ? 'تغییر رمز عبور اصلی' : 'Change Master Password'}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {security?.hasPassword
+                {accountOverview?.hasPassword
                   ? isRTL ? 'رمز عبور برای این حساب فعال است' : 'A password is configured for this account'
                   : isRTL ? 'برای این حساب رمز عبوری ثبت نشده' : 'No password is configured for this account'}
               </Text>

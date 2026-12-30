@@ -21,7 +21,11 @@ import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
 import { locationService } from '@/src/services/location/locationService';
-import { profileService } from '@/src/features/profile/services/profileService';
+import { sessionStorage } from '@/src/services/grpc/sessionStorage';
+import { queryClient } from '@/src/services/queryClient';
+import { useUserMutations } from '@/src/features/auth/services/userMutations';
+import { ekipQueryKeys } from '@/src/features/ekip/services/ekipQueries';
+import { trendQueryKeys } from '@/src/features/discover/services/trendService';
 
 interface LocationScreenProps {
   onBack: () => void;
@@ -43,6 +47,8 @@ const Trash = getIcon('Trash');
 export function LocationScreen({ onBack }: LocationScreenProps) {
   const insets = useSafeAreaInsets();
   const { me, updateMe } = useAppData();
+  const sessionId = sessionStorage.getCachedSession()?.userId === me.id ? sessionStorage.getCachedSession()?.sessionId ?? '' : '';
+  const { updateProfileDetails } = useUserMutations(me.id, sessionId);
   const { colors } = useTheme();
   const { isRTL, language } = useI18n();
   const { showToast } = useToast();
@@ -114,16 +120,30 @@ export function LocationScreen({ onBack }: LocationScreenProps) {
   }, [onBack, showAddPlaceModal]);
 
   const handleCityChange = async (cityId: string, cityLabel: string) => {
+    const previousCity = selectedCity;
+    const previousCityId = selectedCityId;
     setSelectedCity(cityLabel);
     setSelectedCityId(cityId);
     try {
-      await profileService.updateProfileDetails({
+      await updateProfileDetails.mutateAsync({
         firstName: me.first_name,
         lastName: me.last_name,
         bio: me.bio || undefined,
         jobTitle: me.job || undefined,
         cityId,
       });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ekipQueryKeys.feedPrefix(me.id),
+          predicate: (query) => {
+            const params = query.queryKey.at(-1);
+            return typeof params === 'object' && params !== null &&
+              (params as { cityId?: string }).cityId === cityId;
+          },
+        }),
+        queryClient.invalidateQueries({ queryKey: trendQueryKeys.cityTrends(me.id, cityId, 6), exact: true }),
+        queryClient.invalidateQueries({ queryKey: trendQueryKeys.popularSearchQueries(me.id, cityId, 6), exact: true }),
+      ]);
       locationService.rememberCityLabel(cityId, cityLabel);
       updateMe({ city: cityLabel, city_id: cityId });
       showToast(
@@ -132,6 +152,8 @@ export function LocationScreen({ onBack }: LocationScreenProps) {
           : `Primary discovery city updated to ${cityLabel}`
       );
     } catch (err) {
+      setSelectedCity(previousCity);
+      setSelectedCityId(previousCityId);
       showToast(parseGrpcError(err, language).message, 'error');
     }
   };

@@ -28,8 +28,9 @@ import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
 import { mediaService, MediaUsageContext } from '@/src/services/media/mediaService';
-import { profileService } from '@/src/features/profile/services/profileService';
-import { authService } from '@/src/features/auth/services/authService';
+import { sessionStorage } from '@/src/services/grpc/sessionStorage';
+import { useAccountOverviewQuery, useFaceVerificationQuery } from '@/src/features/auth/services/userQueries';
+import { useUserMutations } from '@/src/features/auth/services/userMutations';
 import { useAuthStore } from '@/src/store/authStore';
 
 interface VerificationScreenProps {
@@ -60,13 +61,22 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
   const { isRTL, language } = useI18n();
   const { showToast } = useToast();
   const myUserId = useAuthStore((s) => s.me.id);
+  const sessionId = sessionStorage.getCachedSession()?.userId === myUserId ? sessionStorage.getCachedSession()?.sessionId ?? '' : '';
+  const accountOverviewQuery = useAccountOverviewQuery(myUserId, sessionId);
+  const faceVerificationQuery = useFaceVerificationQuery(myUserId, sessionId);
+  const refetchFaceStatus = faceVerificationQuery.refetch;
+  const { submitFaceVerification } = useUserMutations(myUserId, sessionId);
 
-  const [isVerified, setIsVerified] = useState(Boolean(me.is_verified));
-  const [isIdentityVerified, setIsIdentityVerified] = useState(Boolean(me.is_identity_verified));
-  const [faceAttemptStatus, setFaceAttemptStatus] = useState<number | null>(null);
-  const [faceFailureReason, setFaceFailureReason] = useState<string | null>(null);
-  const [faceScore, setFaceScore] = useState<number | null>(null);
-  const [accountOverview, setAccountOverview] = useState<Awaited<ReturnType<typeof authService.getMyAccountOverview>> | null>(null);
+  const [verifiedOverride, setVerifiedOverride] = useState<boolean | undefined>(undefined);
+  const [identityVerifiedOverride, setIdentityVerifiedOverride] = useState<boolean | undefined>(undefined);
+  const [faceAttemptStatusOverride, setFaceAttemptStatusOverride] = useState<number | null | undefined>(undefined);
+  const accountOverview = accountOverviewQuery.data ?? null;
+  const faceStatus = faceVerificationQuery.data;
+  const isVerified = verifiedOverride ?? faceStatus?.isFaceVerified ?? Boolean(me.is_verified);
+  const isIdentityVerified = identityVerifiedOverride ?? accountOverview?.isNationalIdVerified ?? Boolean(me.is_identity_verified);
+  const faceAttemptStatus = faceAttemptStatusOverride ?? faceStatus?.latestAttempt?.status ?? null;
+  const faceFailureReason = faceStatus?.latestAttempt?.failureReason ?? null;
+  const faceScore = faceStatus?.latestAttempt?.similarityScore ?? null;
   const [isFaceBusy, setIsFaceBusy] = useState(false);
 
   const [showDocModal, setShowDocModal] = useState(false);
@@ -93,31 +103,13 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
 
   const refreshFaceStatus = useCallback(async () => {
     try {
-      const res = await profileService.getMyFaceVerificationStatus();
-      setIsVerified(res.isFaceVerified);
-      const attempt = res.latestAttempt;
-      setFaceAttemptStatus(attempt?.status ?? null);
-      setFaceFailureReason(attempt?.failureReason ?? null);
-      setFaceScore(attempt?.similarityScore ?? null);
+      await refetchFaceStatus();
+      setVerifiedOverride(undefined);
+      setFaceAttemptStatusOverride(undefined);
     } catch {
       // Keep local state when status lookup fails.
     }
-  }, []);
-
-  useEffect(() => {
-    if (!myUserId) return;
-    let cancelled = false;
-    void authService.getMyAccountOverview().then((overview) => {
-      if (cancelled) return;
-      setAccountOverview(overview);
-      setIsVerified(overview.isFaceVerified);
-      setIsIdentityVerified(overview.isNationalIdVerified);
-    }).catch(() => {});
-    const timer = setTimeout(() => {
-      void refreshFaceStatus();
-    }, 0);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [myUserId, refreshFaceStatus]);
+  }, [refetchFaceStatus]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -141,8 +133,8 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
 
   const handleToggleVerification = () => {
     const newStatus = !isVerified;
-    setIsVerified(newStatus);
-    setIsIdentityVerified(newStatus);
+    setVerifiedOverride(newStatus);
+    setIdentityVerifiedOverride(newStatus);
     updateMe({ is_verified: newStatus, is_identity_verified: newStatus });
     showToast(
       newStatus
@@ -213,12 +205,12 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
         fileName: asset.fileName,
       });
 
-      const submit = await profileService.submitFaceVerification(uploaded.asset.id);
-      setFaceAttemptStatus(submit.status);
+      const { value: submit } = await submitFaceVerification.mutateAsync(uploaded.asset.id);
+      setFaceAttemptStatusOverride(submit.status);
 
       if (submit.status === FACE_STATUS.APPROVED) {
         setFaceScanStep('success');
-        setIsVerified(true);
+        setVerifiedOverride(true);
         updateMe({ is_verified: true });
         showToast(isRTL ? 'احراز چهره تایید شد!' : 'Face verification approved!');
       } else if (submit.status === FACE_STATUS.PENDING) {
@@ -253,8 +245,8 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
     const t = setTimeout(() => {
       setDocScanning(false);
       setShowDocModal(false);
-      setIsIdentityVerified(true);
-      setIsVerified(true);
+      setIdentityVerifiedOverride(true);
+      setVerifiedOverride(true);
       updateMe({ is_verified: true, is_identity_verified: true });
       showToast(
         isRTL

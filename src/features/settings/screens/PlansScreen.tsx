@@ -1,6 +1,7 @@
 // --- START OF FILE PlansScreen.tsx ---
 
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   View,
   Text,
@@ -18,10 +19,10 @@ import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
+import { useAuthStore } from '@/src/store/authStore';
+import { billingQueries, useBillingMutations } from '../services/billingQueries';
 import {
-  billingService,
   PaymentGateway,
-  type MySubscription,
   type SubscriptionPlan,
 } from '../services/billingService';
 
@@ -82,10 +83,20 @@ export function PlansScreenComponent({ onBack }: PlansScreenProps) {
   const { colors } = useTheme();
   const { isRTL, language } = useI18n();
   const { showToast } = useToast();
+  const myUserId = useAuthStore((state) => state.me.id);
+  const plansQuery = useQuery({
+    ...billingQueries.subscriptionPlans(myUserId || 'unavailable'),
+    enabled: Boolean(myUserId),
+  });
+  const subscriptionQuery = useQuery({
+    ...billingQueries.mySubscription(myUserId || 'unavailable'),
+    enabled: Boolean(myUserId),
+  });
+  const { initiateSubscriptionPayment } = useBillingMutations(myUserId);
 
-  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
-  const [subscription, setSubscription] = useState<MySubscription | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const plans = useMemo(() => plansQuery.data ?? [], [plansQuery.data]);
+  const subscription = subscriptionQuery.data;
+  const isLoading = plansQuery.isLoading;
   const [purchasingPlanId, setPurchasingPlanId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -99,27 +110,8 @@ export function PlansScreenComponent({ onBack }: PlansScreenProps) {
   }, [onBack]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setIsLoading(true);
-      try {
-        const [planList, mySub] = await Promise.all([
-          billingService.getSubscriptionPlans(),
-          billingService.getMySubscription().catch(() => null),
-        ]);
-        if (cancelled) return;
-        setPlans(planList);
-        setSubscription(mySub);
-      } catch (err) {
-        if (!cancelled) showToast(parseGrpcError(err, language).message, 'error');
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [language, showToast]);
+    if (plansQuery.error) showToast(parseGrpcError(plansQuery.error, language).message, 'error');
+  }, [plansQuery.error, language, showToast]);
 
   const planColors = useMemo(
     () => [colors.brandBlue, colors.brandPink, colors.brandAmber],
@@ -139,7 +131,7 @@ export function PlansScreenComponent({ onBack }: PlansScreenProps) {
       if (purchasingPlanId) return;
       setPurchasingPlanId(plan.plan_id);
       try {
-        const res = await billingService.initiateSubscriptionPayment({
+        const res = await initiateSubscriptionPayment.mutateAsync({
           planId: plan.plan_id,
           gateway: PaymentGateway.ZARINPAL,
         });
@@ -163,7 +155,7 @@ export function PlansScreenComponent({ onBack }: PlansScreenProps) {
         setPurchasingPlanId(null);
       }
     },
-    [purchasingPlanId, isRTL, language, showToast]
+    [purchasingPlanId, isRTL, language, showToast, initiateSubscriptionPayment]
   );
 
   const rowDir = isRTL ? ('row-reverse' as const) : ('row' as const);

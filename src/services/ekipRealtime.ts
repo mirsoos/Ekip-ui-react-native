@@ -26,11 +26,28 @@ let connection: HubConnection | null = null;
 let handlers: EkipRealtimeHandlers | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
-let startPromise: Promise<void> | null = null;
+let lifecycleQueue: Promise<void> = Promise.resolve();
+let connectedUserId: string | null = null;
+let startingUserId: string | null = null;
 let eventHandlersRegistered = false;
 let stoppingIntentionally = false;
 let lastNegotiationError: string | undefined;
 let lastHttpWarning: string | undefined;
+
+function enqueueLifecycle<T>(operation: () => Promise<T>): Promise<T> {
+  const result = lifecycleQueue.then(operation, operation);
+  lifecycleQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+async function stopConnection(): Promise<void> {
+  clearHeartbeat();
+  connectedUserId = null;
+  startingUserId = null;
+  const hub = connection;
+  if (!hub || hub.state === HubConnectionState.Disconnected) return;
+  await hub.stop().catch(() => {});
+}
 
 // SignalR logs both the failed negotiation and its wrapper on every retry.
 // Expo LogBox retains a separate entry for each timestamped console error.
@@ -79,7 +96,11 @@ function getConnection(): HubConnection {
   if (!connection) {
     connection = new HubConnectionBuilder()
       .withUrl(`${API_BASE_URL}/hubs/ekip`, {
-        accessTokenFactory: () => sessionStorage.getCachedSession()?.accessToken ?? '',
+        accessTokenFactory: () => {
+          const session = sessionStorage.getCachedSession();
+          const expectedUserId = connectedUserId ?? startingUserId;
+          return session?.userId && session.userId === expectedUserId ? session.accessToken : '';
+        },
         withCredentials: false,
       })
       .configureLogging({ log: logSignalR })
@@ -110,17 +131,38 @@ function getConnection(): HubConnection {
   return connection;
 }
 
-export async function startEkipRealtime(nextHandlers?: EkipRealtimeHandlers): Promise<void> {
-  if (nextHandlers) handlers = nextHandlers;
-  stoppingIntentionally = false;
-  if (!sessionStorage.getCachedSession()?.accessToken) return;
-  const hub = getConnection();
-  if (hub.state !== HubConnectionState.Disconnected) return;
-  if (startPromise) return startPromise;
+export function startEkipRealtime(nextHandlers?: EkipRealtimeHandlers): Promise<void> {
+  const session = sessionStorage.getCachedSession();
+  if (!session?.accessToken || !session.userId) return Promise.resolve();
 
-  startPromise = hub.start()
-    .then(() => startHeartbeat())
-    .catch(() => {
+  return enqueueLifecycle(async () => {
+    const activeSession = sessionStorage.getCachedSession();
+    if (!activeSession?.accessToken || !activeSession.userId) return;
+    if (connectedUserId && connectedUserId !== activeSession.userId) {
+      stoppingIntentionally = true;
+      await stopConnection();
+    }
+    if (nextHandlers) handlers = nextHandlers;
+    stoppingIntentionally = false;
+    const hub = getConnection();
+    if (hub.state !== HubConnectionState.Disconnected) {
+      connectedUserId = activeSession.userId;
+      return;
+    }
+    try {
+      startingUserId = activeSession.userId;
+      await hub.start();
+      startingUserId = null;
+      const currentSession = sessionStorage.getCachedSession();
+      if (currentSession?.userId !== activeSession.userId) {
+        stoppingIntentionally = true;
+        await stopConnection();
+        return;
+      }
+      connectedUserId = activeSession.userId;
+      startHeartbeat();
+    } catch {
+      startingUserId = null;
       clearHeartbeat();
       if (!stoppingIntentionally && sessionStorage.getCachedSession()?.accessToken && !retryTimer) {
         retryTimer = setTimeout(() => {
@@ -128,12 +170,11 @@ export async function startEkipRealtime(nextHandlers?: EkipRealtimeHandlers): Pr
           void startEkipRealtime(handlers ?? undefined);
         }, 3000);
       }
-    })
-    .finally(() => { startPromise = null; });
-  return startPromise;
+    }
+  });
 }
 
-export async function stopEkipRealtime(): Promise<void> {
+export function stopEkipRealtime(): Promise<void> {
   stoppingIntentionally = true;
   lastNegotiationError = undefined;
   lastHttpWarning = undefined;
@@ -141,9 +182,10 @@ export async function stopEkipRealtime(): Promise<void> {
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
   clearHeartbeat();
-  const hub = connection;
-  if (!hub || hub.state === HubConnectionState.Disconnected) return;
-  await hub.stop().catch(() => {});
+  return enqueueLifecycle(async () => {
+    stoppingIntentionally = true;
+    await stopConnection();
+  });
 }
 
 export function isEkipRealtimeConnected(): boolean {

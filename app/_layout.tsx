@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AppState, View, StyleSheet, Platform, I18nManager } from 'react-native';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { useFonts } from 'expo-font';
+import { QueryClientProvider } from '@tanstack/react-query';
 
 import { ThemeProvider, useTheme } from '@/src/lib/theme';
 import { I18nProvider } from '@/src/lib/i18n';
@@ -18,12 +19,13 @@ import { NotificationsSheet } from '@/src/features/notifications';
 import { Loading } from '@/src/features/auth';
 import { useAuthStore } from '@/src/store/authStore';
 import { useNotificationStore } from '@/src/store/notificationStore';
-import { useConversationStore } from '@/src/store/conversationStore';
 import { useChatStore } from '@/src/features/chat/store/chatStore';
+import { invalidateConversationList, markConversationReadInCache, receiveRealtimeConversationMessage } from '@/src/features/chat/services/conversationQueries';
 import { mapRealtimeNotification } from '@/src/features/notifications/services/notificationService';
 import { startEkipRealtime, stopEkipRealtime, type RealtimeChatMessagePayload } from '@/src/services/ekipRealtime';
 import * as Notifications from 'expo-notifications';
 import { pushTokenService } from '@/src/services/pushTokenService';
+import { queryClient, queryKeys } from '@/src/services/queryClient';
 
 if (Platform.OS !== 'web') {
   try {
@@ -95,6 +97,11 @@ const AppStack = React.memo(function AppStack() {
 
 function MainLayout() {
   const router = useRouter();
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
   const { showToast } = useToast();
   const { isDark } = useTheme();
   const isSheetOpen = useNotificationStore((s) => s.isSheetOpen);
@@ -114,33 +121,40 @@ function MainLayout() {
   }, [bootstrapSession]);
 
   const syncRealtimeState = useCallback(async () => {
-    await Promise.all([
-      useNotificationStore.getState().fetchUnreadCount().catch(() => {}),
-      useConversationStore.getState().fetchConversations().catch(() => {}),
-    ]);
+    await useNotificationStore.getState().fetchUnreadCount().catch(() => {});
+    if (currentUserId && (pathnameRef.current === '/notifications' || useNotificationStore.getState().isSheetOpen)) {
+      await queryClient.invalidateQueries({
+        queryKey: [...queryKeys.notifications.all(currentUserId), 'list'],
+        refetchType: 'active',
+      }).catch(() => {});
+    }
     const activeConversationId = useChatStore.getState().activeConversationId;
-    if (activeConversationId && currentUserId) {
+    if (activeConversationId && currentUserId && pathnameRef.current === `/chat/${activeConversationId}`) {
       await useChatStore.getState().refreshConversationMessages(activeConversationId, currentUserId).catch(() => {});
       useChatStore.getState().markConversationAsRead(activeConversationId);
-      useConversationStore.getState().markConversationReadLocal(activeConversationId);
+      markConversationReadInCache(currentUserId, activeConversationId);
+    }
+    if (pathnameRef.current === '/(tabs)/chat' || pathnameRef.current === '/chat') {
+      await invalidateConversationList(currentUserId).catch(() => {});
     }
   }, [currentUserId]);
 
   const handleRealtimeChatMessage = useCallback((payload: RealtimeChatMessagePayload) => {
     if (!currentUserId) return;
-    const active = useChatStore.getState().activeConversationId === payload.conversationId;
-    useConversationStore.getState().receiveRealtimeMessage({
+    const active = useChatStore.getState().activeConversationId === payload.conversationId &&
+      pathnameRef.current === `/chat/${payload.conversationId}`;
+    const accepted = receiveRealtimeConversationMessage({
       ...payload,
       currentUserId,
       isActive: active,
     });
-    if (active) {
+    if (accepted && active) {
       void useChatStore.getState()
         .refreshConversationMessages(payload.conversationId, currentUserId)
         .then(() => {
           if (payload.senderId !== currentUserId) {
             useChatStore.getState().markConversationAsRead(payload.conversationId);
-            useConversationStore.getState().markConversationReadLocal(payload.conversationId);
+            markConversationReadInCache(currentUserId, payload.conversationId);
           }
         })
         .catch(() => {});
@@ -261,6 +275,7 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => voi
 
 export default function RootLayout() {
   return (
+    <QueryClientProvider client={queryClient}>
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <I18nProvider>
@@ -280,6 +295,7 @@ export default function RootLayout() {
         </I18nProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+    </QueryClientProvider>
   );
 }
 

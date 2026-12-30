@@ -1,6 +1,6 @@
 // --- START OF FILE ChatScreens.tsx ---
 
-import React, { useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useRef, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import {
   View,
   FlatList,
@@ -12,8 +12,13 @@ import {
   type NativeScrollEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppData } from '@/src/lib/appData';
-import { useConversationStore } from '@/src/store/conversationStore';
+import { useAuthStore } from '@/src/store/authStore';
+import {
+  getConversationListGeneration,
+  subscribeConversationListGeneration,
+  useConversationPages,
+  useConversationSummary,
+} from '../services/conversationQueries';
 import { ChatContainer } from '../components/ChatContainer';
 import { GlassEmpty } from '@/src/components/glass';
 import { ChatListItem } from '../components/ChatListItem';
@@ -41,17 +46,29 @@ export function ChatListScreenComponent({
   onScrollOffsetChange?: (offset: number) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const conversations = useConversationStore((s) => s.conversations);
-  const fetchConversations = useConversationStore((s) => s.fetchConversations);
-  const fetchMoreConversations = useConversationStore((s) => s.fetchMoreConversations);
-  const storeHasMore = useConversationStore((s) => s.hasMore);
+  const userId = useAuthStore((s) => s.me.id);
+  const [cursors, setCursors] = React.useState<(string | undefined)[]>([undefined]);
+  const generation = useSyncExternalStore(
+    useCallback((listener) => subscribeConversationListGeneration(userId, listener), [userId]),
+    useCallback(() => getConversationListGeneration(userId), [userId]),
+    useCallback(() => 0, [])
+  );
+  const [cursorGeneration, setCursorGeneration] = React.useState(generation);
+  const activeCursors = cursorGeneration === generation ? cursors : [undefined];
+  const pageQueries = useConversationPages(userId, activeCursors);
+  const conversations = useMemo(() => {
+    const seen = new Set<string>();
+    return pageQueries.flatMap((query) => query.data?.items ?? []).filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }, [pageQueries]);
+  const lastPage = pageQueries.at(-1)?.data;
+  const storeHasMore = Boolean(lastPage?.hasMore && lastPage.nextCursor);
+  const queryIsLoading = Boolean(pageQueries[0]?.isLoading || (pageQueries.length > 1 && pageQueries.at(-1)?.isLoading));
+  const listIsLoading = isLoading || Boolean(pageQueries[0]?.isLoading);
   const { t } = useI18n();
-
-  useEffect(() => {
-    if (!useConversationStore.getState().isLoading) {
-      fetchConversations().catch(() => {});
-    }
-  }, [fetchConversations]);
 
   const flatListRef = useRef<FlatList<Conversation>>(null);
   const initialOffset = useMemo(
@@ -100,8 +117,15 @@ export function ChatListScreenComponent({
   );
 
   const handleEndReached = useCallback(() => {
-    if (storeHasMore) fetchMoreConversations().catch(() => {});
-  }, [storeHasMore, fetchMoreConversations]);
+    const nextCursor = lastPage?.nextCursor;
+    if (storeHasMore && !queryIsLoading && nextCursor) {
+      setCursorGeneration(generation);
+      setCursors((current) => {
+        const base = cursorGeneration === generation ? current : [undefined];
+        return base.includes(nextCursor) ? base : [...base, nextCursor];
+      });
+    }
+  }, [lastPage?.nextCursor, queryIsLoading, storeHasMore, generation, cursorGeneration]);
 
   const contentContainerStyle = useMemo(
     () => [
@@ -115,7 +139,7 @@ export function ChatListScreenComponent({
   );
 
   const emptyComponent = useMemo(() => {
-    if (isLoading) {
+    if (listIsLoading) {
       return (
         <>
           <ChatListItemSkeleton />
@@ -135,7 +159,7 @@ export function ChatListScreenComponent({
       );
     }
     return undefined;
-  }, [filtered.length, isLoading, t]);
+  }, [filtered.length, listIsLoading, t]);
 
   return (
     <View style={styles.container}>
@@ -144,7 +168,7 @@ export function ChatListScreenComponent({
         contentOffset={initialOffset}
         onScroll={handleScroll}
         scrollEventThrottle={100}
-        data={isLoading ? [] : filtered}
+        data={listIsLoading ? [] : filtered}
         keyExtractor={extractConversationKey}
         renderItem={renderItem}
         showsVerticalScrollIndicator={false}
@@ -171,12 +195,8 @@ export function ConversationScreenComponent({
   conversationId: string;
   onBack: () => void;
 }) {
-  const { conversations, me } = useAppData();
-
-  const conv = useMemo(
-    () => conversations.find((c) => c.id === conversationId),
-    [conversations, conversationId]
-  );
+  const me = useAuthStore((s) => s.me);
+  const conv = useConversationSummary(me.id, conversationId).data;
 
   useEffect(() => {
     Keyboard.dismiss();

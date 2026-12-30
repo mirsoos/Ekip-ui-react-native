@@ -5,9 +5,11 @@ import { grpcClients, parseGrpcError, sessionStorage, setAuthLifecycleHandlers }
 import { storageService } from '../services/storage/storageService';
 import { pushTokenService } from '../services/pushTokenService';
 import { useNotificationStore } from './notificationStore';
-import { useConversationStore } from './conversationStore';
 import { useUserStore } from './userStore';
 import { useEkipStore } from './ekipStore';
+import { useChatStore } from '../features/chat/store/chatStore';
+import { clearSessionQueryCache } from '../services/queryClient';
+import { stopEkipRealtime } from '../services/ekipRealtime';
 import type { Profile } from '../types/database';
 
 const ONBOARDED_KEY = 'ekip.auth.onboarded';
@@ -60,6 +62,7 @@ interface AuthState {
 }
 
 let bootstrapPromise: Promise<void> | null = null;
+let activeSessionId: string | null = null;
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   me: EMPTY_PROFILE,
@@ -96,6 +99,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           storageService.getSecureItem(ONBOARDED_KEY),
           storageService.getSecureJSON<Profile>(PROFILE_CACHE_KEY),
         ]);
+        activeSessionId = session?.sessionId ?? null;
 
         if (!session) {
           set({
@@ -123,7 +127,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             isHydrated: true,
           });
           useNotificationStore.getState().fetchUnreadCount().catch(() => {});
-          useConversationStore.getState().fetchConversations().catch(() => {});
         } catch (err) {
           const parsed = parseGrpcError(err);
           const temporary = parsed.isNetworkError || parsed.code === Code.Internal ||
@@ -163,6 +166,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   completeAuth: async (profile, options) => {
+    const previousUserId = get().me.id;
+    const newSession = sessionStorage.getCachedSession();
+    const userChanged = Boolean(previousUserId && previousUserId !== profile.id);
+    const sessionChanged = Boolean(newSession?.userId === profile.id && activeSessionId && activeSessionId !== newSession.sessionId);
+    if (userChanged || sessionChanged) {
+      await stopEkipRealtime();
+      await Promise.all([
+        clearSessionQueryCache(previousUserId || undefined),
+        clearSessionQueryCache(profile.id),
+      ]);
+      useNotificationStore.getState().resetNotifications();
+      useUserStore.getState().resetUser();
+      useEkipStore.getState().resetEkip();
+      useChatStore.getState().resetChatSession();
+    } else {
+      await clearSessionQueryCache(profile.id);
+    }
+    activeSessionId = newSession?.userId === profile.id ? newSession.sessionId : null;
     const isNewUser = options?.isNewUser ?? false;
     const isOnboarded = profile.has_completed_tour ?? (!isNewUser && (await storageService.getSecureItem(onboardingKey(profile.id))) === '1');
 
@@ -178,7 +199,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isHydrated: true,
     });
     useNotificationStore.getState().fetchUnreadCount().catch(() => {});
-    useConversationStore.getState().fetchConversations().catch(() => {});
   },
 
   completeOnboarding: async () => {
@@ -189,33 +209,42 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    await stopEkipRealtime();
     await pushTokenService.clearCurrentDeviceToken().catch(() => {});
-    await authService.logout();
-    await Promise.all([
-      storageService.removeSecureItem(PROFILE_CACHE_KEY),
-      storageService.removeSecureItem(ONBOARDED_KEY),
-    ]);
-    useNotificationStore.getState().resetNotifications();
-    useConversationStore.getState().resetConversations();
-    useUserStore.getState().resetUser();
-    useEkipStore.getState().resetEkip();
-    set({
-      me: EMPTY_PROFILE,
-      isAuthenticated: false,
-      isOnboarded: false,
-    });
+    let logoutError: unknown;
+    try {
+      await authService.logout();
+    } catch (error) {
+      logoutError = error;
+    } finally {
+      activeSessionId = null;
+      await clearSessionQueryCache(get().me.id).catch(() => {});
+      await Promise.all([
+        storageService.removeSecureItem(PROFILE_CACHE_KEY),
+        storageService.removeSecureItem(ONBOARDED_KEY),
+      ]).catch(() => {});
+      useNotificationStore.getState().resetNotifications();
+      useUserStore.getState().resetUser();
+      useEkipStore.getState().resetEkip();
+      useChatStore.getState().resetChatSession();
+      set({ me: EMPTY_PROFILE, isAuthenticated: false, isOnboarded: false });
+    }
+    if (logoutError) throw logoutError;
   },
 
   forceLogout: async () => {
+    await stopEkipRealtime();
+    activeSessionId = null;
+    await clearSessionQueryCache().catch(() => {});
     await Promise.all([
       sessionStorage.clearSession(),
       storageService.removeSecureItem(PROFILE_CACHE_KEY),
       storageService.removeSecureItem(ONBOARDED_KEY),
-    ]);
+    ]).catch(() => {});
     useNotificationStore.getState().resetNotifications();
-    useConversationStore.getState().resetConversations();
     useUserStore.getState().resetUser();
     useEkipStore.getState().resetEkip();
+    useChatStore.getState().resetChatSession();
     set({
       me: EMPTY_PROFILE,
       isAuthenticated: false,

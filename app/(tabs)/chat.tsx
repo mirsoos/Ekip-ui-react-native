@@ -1,16 +1,25 @@
-import React, { useState } from 'react';
-import { useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ChatListScreen, ChatListHeader } from '@/src/features/chat';
 import { ScreenLayout } from '@/src/components/common/ScreenLayout';
-import { useConversationStore } from '@/src/store/conversationStore';
 import { useNotificationStore } from '@/src/store/notificationStore';
+import { useAuthStore } from '@/src/store/authStore';
+import { useUnreadNotificationCount } from '@/src/features/notifications/services/notificationQueries';
+import { invalidateConversationList, useConversationPages } from '@/src/features/chat/services/conversationQueries';
+import { queryClient, queryKeys } from '@/src/services/queryClient';
 
 export default function ChatRoute() {
   const router = useRouter();
-  const unreadTotal = useConversationStore((s) =>
-    s.conversations.reduce((sum, conversation) => sum + conversation.unread_count, 0)
-  );
-  const unreadNotifications = useNotificationStore((s) => s.unreadCount);
+  const userId = useAuthStore((s) => s.me.id);
+  useFocusEffect(useCallback(() => {
+    void invalidateConversationList(userId);
+    if (userId) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.unreadCount(userId), exact: true });
+    }
+  }, [userId]));
+  const firstConversationPage = useConversationPages(userId, [undefined])[0];
+  const unreadTotal = firstConversationPage?.data?.items.reduce((sum, conversation) => sum + conversation.unread_count, 0) ?? 0;
+  const unreadNotifications = useUnreadNotificationCount(userId).data ?? 0;
   const openNotifications = useNotificationStore((s) => s.openSheet);
   const [search, setSearch] = useState('');
 

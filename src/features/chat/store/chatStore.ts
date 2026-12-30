@@ -3,6 +3,26 @@ import { useShallow } from 'zustand/react/shallow';
 import { messagingService, MessageTypeCode } from '../services/messagingService';
 import { mediaService, MediaUsageContext } from '@/src/services/media/mediaService';
 import { parseGrpcError } from '@/src/services/grpc';
+import { sessionStorage } from '@/src/services/grpc/sessionStorage';
+import {
+  acquireMessageMutationLock,
+  cacheSentMessage,
+  captureCachedMessage,
+  fetchConversationMessagePage,
+  patchConversationMessagePages,
+  releaseMessageMutationLock,
+  removeMessageFromPages,
+  restoreCachedMessage,
+  serializeConversationSend,
+} from '../services/messageQueries';
+import {
+  captureConversationUnreadCount,
+  invalidateConversationSummaryAndList,
+  markConversationReadInCache,
+  patchConversationPreview,
+  restoreConversationUnreadCount,
+  rememberSentMessageId,
+} from '../services/conversationQueries';
 import type {
   ChatState,
   Message,
@@ -31,6 +51,7 @@ export const CURRENT_USER: Author = {
 
 let audioInterval: ReturnType<typeof setInterval> | null = null;
 let isProcessingOutbox = false;
+let chatSessionVersion = 0;
 const activeTimeouts = new Set<ReturnType<typeof setTimeout>>();
 const conversationTimeouts = new Map<string, Set<ReturnType<typeof setTimeout>>>();
 
@@ -146,6 +167,45 @@ export const useChatStore = create<ChatState>((set, get) => ({
   // Offline Outbox Engine
   isOnline: true,
   outboxQueue: [],
+
+  resetChatSession: () => {
+    chatSessionVersion++;
+    clearAudioInterval();
+    clearActiveTimeouts();
+    set({
+      currentUser: CURRENT_USER,
+      messages: {},
+      conversationMessageIds: {},
+      activeConversationId: null,
+      replyingTo: null,
+      editingMessage: null,
+      selectedMessage: null,
+      selectedMessageIds: [],
+      isSelectionMode: false,
+      pinnedMessageIds: {},
+      activePinnedIndex: {},
+      conversationMeta: {},
+      clearedConversations: {},
+      jumpToMessageRequest: null,
+      isLoadingHistory: {},
+      hasMoreHistory: {},
+      isLoadingNewer: {},
+      hasMoreNewer: {},
+      historyCursorMap: {},
+      loadedConversations: {},
+      typingUsers: {},
+      userTypingStates: {},
+      activeAudioMessageId: null,
+      audioPlaybackProgress: 0,
+      outboxQueue: [],
+      isActionSheetOpen: false,
+      isAttachmentPickerOpen: false,
+      isChatInfoOpen: false,
+      highlightedMessageId: null,
+      isSearchBarOpen: false,
+      searchState: { query: '', isActive: false, matchingMessageIds: [], currentIndex: -1 },
+    });
+  },
 
   setCurrentUser: (user: Author) => {
     set({ currentUser: user });
@@ -417,6 +477,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   processOutboxQueue: async (): Promise<void> => {
     if (!get().isOnline || isProcessingOutbox) return;
+    const requestSessionVersion = chatSessionVersion;
     isProcessingOutbox = true;
 
     try {
@@ -439,6 +500,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // Exponential backoff delay based on previous attempts
         const backoffDelay = Math.min(800, 100 * Math.pow(1.5, item.attempts));
         await new Promise((r) => setTimeout(r, backoffDelay));
+        if (requestSessionVersion !== chatSessionVersion) break;
 
         // Re-check network connectivity after delay
         if (!get().isOnline) {
@@ -568,6 +630,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     author?: Author,
     options?: SendMessageOptions
   ): Promise<string> => {
+    const requestSessionVersion = chatSessionVersion;
     if (!get().isOnline) {
       return get().enqueueOutboxMessage(conversationId, text, attachments, replyTo, author, options);
     }
@@ -575,6 +638,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const tempId = `temp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const now = Date.now();
     const activeAuthor = author || get().currentUser || CURRENT_USER;
+    const sendUserId = sessionStorage.getCachedSession()?.userId || activeAuthor.id;
 
     const replyPreview: ReplyPreview | null = replyTo
       ? {
@@ -624,7 +688,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
 
     // Dispatch through the backend gRPC messaging API and reflect the server result.
-    void (async () => {
+    void serializeConversationSend(sendUserId, conversationId, async () => {
       try {
         // Upload any non-location attachments first to obtain backend media asset IDs.
         let uploadedAttachment:
@@ -646,6 +710,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             mimeType: firstAttachment.mimeType,
             fileName: firstAttachment.fileName,
           });
+          if (requestSessionVersion !== chatSessionVersion) return;
           uploadedAttachment = {
             assetId: uploaded.asset.id,
             fileName: firstAttachment.fileName || `${uploaded.asset.id}`,
@@ -686,7 +751,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               : undefined,
           replyToMessageId: replyTo && !replyTo.isOptimistic ? replyTo.id : undefined,
         });
+        if (requestSessionVersion !== chatSessionVersion) return;
+        rememberSentMessageId(sendUserId, serverId);
 
+        let sentMessage: Message | undefined;
         set((state) => {
           const current = state.messages[tempId];
           if (!current) return state;
@@ -697,7 +765,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
           const newMessages = { ...state.messages };
           delete newMessages[tempId];
-          newMessages[serverId] = {
+          sentMessage = {
             ...current,
             id: serverId,
             tempId,
@@ -705,6 +773,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             isOptimistic: false,
             updatedAt: Date.now(),
           };
+          newMessages[serverId] = sentMessage;
 
           return {
             messages: newMessages,
@@ -714,7 +783,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
             },
           };
         });
+        if (sentMessage) {
+          const userId = sendUserId;
+          const canUseLocalPayload = !sentMessage.attachments?.length && !sentMessage.poll && !sentMessage.forwardedFrom;
+          const cached = canUseLocalPayload && cacheSentMessage(userId, sentMessage);
+          if (cached) {
+            patchConversationPreview(userId, conversationId, sentMessage.text, new Date(sentMessage.createdAt).toISOString());
+          } else {
+            void get().refreshConversationMessages(conversationId, userId).catch(() => {});
+            void invalidateConversationSummaryAndList(userId, conversationId).catch(() => {});
+          }
+        }
       } catch (err) {
+        if (requestSessionVersion !== chatSessionVersion) return;
         const parsed = parseGrpcError(err);
         set((state) => {
           const current = state.messages[tempId];
@@ -732,7 +813,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
         });
       }
-    })();
+    });
 
     return tempId;
   },
@@ -943,6 +1024,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   deleteMessage: (conversationId: string, messageId: string) => {
+    const requestSessionVersion = chatSessionVersion;
+    const original = get().messages[messageId];
+    const userId = sessionStorage.getCachedSession()?.userId || get().currentUser?.id || CURRENT_USER.id;
+    const mutationKey = `${userId}:${conversationId}:${messageId}`;
+    if (!messageId.startsWith('temp_') && !acquireMessageMutationLock(mutationKey)) return;
+    const cacheSnapshot = messageId.startsWith('temp_') ? [] : captureCachedMessage(userId, conversationId, messageId);
+    const previousIds = get().conversationMessageIds[conversationId] || [];
+    const previousPinned = get().pinnedMessageIds[conversationId] || [];
+
     set((state) => {
       const newMessages = { ...state.messages };
       delete newMessages[messageId];
@@ -966,9 +1056,33 @@ export const useChatStore = create<ChatState>((set, get) => ({
         editingMessage: state.editingMessage?.id === messageId ? null : state.editingMessage,
       };
     });
-    if (!messageId.startsWith('temp_')) {
-      messagingService.deleteMessage(messageId).catch(() => {});
-    }
+    if (messageId.startsWith('temp_')) return;
+    void (async () => {
+      try {
+        const success = await messagingService.deleteMessage(messageId);
+        if (requestSessionVersion !== chatSessionVersion) return;
+        if (!success) throw new Error('Message delete was not accepted.');
+        removeMessageFromPages(userId, conversationId, messageId);
+        await invalidateConversationSummaryAndList(userId, conversationId);
+      } catch {
+        if (requestSessionVersion !== chatSessionVersion) return;
+        if (original) {
+          set((state) => ({
+            messages: { ...state.messages, [messageId]: original },
+            conversationMessageIds: {
+              ...state.conversationMessageIds,
+              [conversationId]: state.conversationMessageIds[conversationId]?.includes(messageId)
+                ? state.conversationMessageIds[conversationId]
+                : previousIds,
+            },
+            pinnedMessageIds: { ...state.pinnedMessageIds, [conversationId]: previousPinned },
+          }));
+        }
+        restoreCachedMessage(cacheSnapshot, messageId);
+      } finally {
+        releaseMessageMutationLock(mutationKey);
+      }
+    })();
   },
 
   deleteMessagesBatch: (conversationId: string, messageIds: string[]) => {
@@ -1000,6 +1114,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   editMessage: (messageId: string, newText: string) => {
+    const original = get().messages[messageId];
+    if (!original) return;
+    const requestSessionVersion = chatSessionVersion;
+    const nextText = newText.trim();
+    const userId = sessionStorage.getCachedSession()?.userId || get().currentUser?.id || CURRENT_USER.id;
+    const mutationKey = `${userId}:${original.conversationId}:${messageId}`;
+    if (!messageId.startsWith('temp_') && !acquireMessageMutationLock(mutationKey)) return;
+    const cacheSnapshot = messageId.startsWith('temp_')
+      ? []
+      : captureCachedMessage(userId, original.conversationId, messageId);
     set((state) => {
       const msg = state.messages[messageId];
       if (!msg) return state;
@@ -1008,7 +1132,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ...state.messages,
           [messageId]: {
             ...msg,
-            text: newText.trim(),
+            text: nextText,
             isEdited: true,
             updatedAt: Date.now(),
           },
@@ -1016,9 +1140,29 @@ export const useChatStore = create<ChatState>((set, get) => ({
         editingMessage: state.editingMessage?.id === messageId ? null : state.editingMessage,
       };
     });
-    if (!messageId.startsWith('temp_')) {
-      messagingService.editMessage({ messageId, newContentText: newText.trim() }).catch(() => {});
-    }
+    if (messageId.startsWith('temp_')) return;
+    patchConversationMessagePages(userId, original.conversationId, (message) => message.id === messageId
+      ? { ...message, text: nextText, isEdited: true, updatedAt: Date.now() }
+      : message);
+    void (async () => {
+      try {
+        const success = await messagingService.editMessage({ messageId, newContentText: nextText });
+        if (requestSessionVersion !== chatSessionVersion) return;
+        if (!success) throw new Error('Message edit was not accepted.');
+        patchConversationPreview(userId, original.conversationId, nextText, undefined, original.text);
+        await invalidateConversationSummaryAndList(userId, original.conversationId);
+      } catch {
+        if (requestSessionVersion !== chatSessionVersion) return;
+        set((state) => {
+          const current = state.messages[messageId];
+          if (!current || current.text !== nextText) return state;
+          return { messages: { ...state.messages, [messageId]: original } };
+        });
+        restoreCachedMessage(cacheSnapshot, messageId);
+      } finally {
+        releaseMessageMutationLock(mutationKey);
+      }
+    })();
   },
 
   setEditingMessage: (message: Message | null) => {
@@ -1334,16 +1478,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   loadConversationMessages: async (conversationId: string, currentUserId: string): Promise<void> => {
     if (!conversationId) return;
+    const requestSessionVersion = chatSessionVersion;
     if (get().loadedConversations[conversationId]) return;
     set((s) => ({
       isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: true },
     }));
     try {
-      const res = await messagingService.getConversationMessages({
+      const res = await fetchConversationMessagePage(currentUserId, {
         conversationId,
         currentUserId,
         pageSize: 30,
       });
+      if (requestSessionVersion !== chatSessionVersion) return;
       // Backend returns messages oldest-first; the chat UI stores newest-first.
       const ordered = [...res.items].sort((a, b) => b.createdAt - a.createdAt);
       const newMessages = { ...get().messages };
@@ -1364,17 +1510,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
         loadedConversations: { ...s.loadedConversations, [conversationId]: true },
       }));
     } finally {
-      set((s) => ({
-        isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: false },
-      }));
+      if (requestSessionVersion === chatSessionVersion) {
+        set((s) => ({ isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: false } }));
+      }
     }
   },
 
   refreshConversationMessages: async (conversationId: string, currentUserId: string): Promise<void> => {
     if (!conversationId || get().isLoadingHistory[conversationId]) return;
+    const requestSessionVersion = chatSessionVersion;
     set((state) => ({ isLoadingHistory: { ...state.isLoadingHistory, [conversationId]: true } }));
     try {
-      const res = await messagingService.getConversationMessages({ conversationId, currentUserId, pageSize: 30 });
+      const res = await fetchConversationMessagePage(currentUserId, { conversationId, currentUserId, pageSize: 30 }, true);
+      if (requestSessionVersion !== chatSessionVersion) return;
       const ordered = [...res.items].sort((a, b) => b.createdAt - a.createdAt);
       set((state) => {
         const messages = { ...state.messages };
@@ -1393,12 +1541,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
         };
       });
     } finally {
-      set((state) => ({ isLoadingHistory: { ...state.isLoadingHistory, [conversationId]: false } }));
+      if (requestSessionVersion === chatSessionVersion) {
+        set((state) => ({ isLoadingHistory: { ...state.isLoadingHistory, [conversationId]: false } }));
+      }
     }
   },
 
   loadHistoricalMessages: async (conversationId: string, limit: number = 20): Promise<number> => {
     const state = get();
+    const requestSessionVersion = chatSessionVersion;
     if (state.isLoadingHistory[conversationId]) return 0;
     if (state.hasMoreHistory[conversationId] === false) return 0;
     const cursor = state.historyCursorMap[conversationId];
@@ -1409,12 +1560,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }));
 
     try {
-      const res = await messagingService.getConversationMessages({
+      const currentUserId = sessionStorage.getCachedSession()?.userId || state.currentUser?.id || CURRENT_USER.id;
+      const res = await fetchConversationMessagePage(currentUserId, {
         conversationId,
         cursor,
         pageSize: limit,
-        currentUserId: state.currentUser?.id || CURRENT_USER.id,
+        currentUserId,
       });
+      if (requestSessionVersion !== chatSessionVersion) return 0;
 
       const ordered = [...res.items].sort((a, b) => b.createdAt - a.createdAt);
       const newMessages = { ...get().messages };
@@ -1441,6 +1594,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       return ordered.length;
     } catch {
+      if (requestSessionVersion !== chatSessionVersion) return 0;
       set((s) => ({
         isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: false },
         hasMoreHistory: { ...s.hasMoreHistory, [conversationId]: false },
@@ -1452,6 +1606,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   loadNewerMessages: async (conversationId: string, limit: number = 20): Promise<number> => {
     const state = get();
+    const requestSessionVersion = chatSessionVersion;
     if (state.isLoadingNewer[conversationId]) return 0;
     if (state.hasMoreNewer[conversationId] === false) return 0;
 
@@ -1460,6 +1615,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }));
 
     await new Promise((resolve) => setTimeout(resolve, 250));
+    if (requestSessionVersion !== chatSessionVersion) return 0;
 
     // Optimistic boundary: mark newer history complete when reaching latest
     set((s) => ({
@@ -1504,8 +1660,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
       .map((id) => get().messages[id])
       .find((msg) => msg && msg.senderId !== (get().currentUser?.id || CURRENT_USER.id) && !msg.isOptimistic);
 
+    if (!latestIncoming) return;
+    const requestSessionVersion = chatSessionVersion;
+    const userId = sessionStorage.getCachedSession()?.userId || get().currentUser?.id || CURRENT_USER.id;
+    const mutationKey = `${userId}:${conversationId}:read`;
+    if (!acquireMessageMutationLock(mutationKey)) return;
+    const unreadIncoming = ids
+      .map((id) => get().messages[id])
+      .filter((msg): msg is Message => Boolean(msg && msg.senderId !== userId && msg.status !== 'READ' && !msg.isOptimistic));
+    if (unreadIncoming.length === 0) {
+      releaseMessageMutationLock(mutationKey);
+      return;
+    }
+    const cacheSnapshots = unreadIncoming.flatMap((message) => captureCachedMessage(userId, conversationId, message.id));
+    const unreadCountSnapshot = captureConversationUnreadCount(userId, conversationId);
+
     set((state) => {
-      const myId = state.currentUser?.id || CURRENT_USER.id;
+      const myId = userId;
       const msgIds = state.conversationMessageIds[conversationId] || [];
       let hasChanges = false;
       const updatedMessages = { ...state.messages };
@@ -1521,12 +1692,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (!hasChanges) return state;
       return { messages: updatedMessages };
     });
-
-    if (latestIncoming) {
-      messagingService
-        .markAsRead({ conversationId, lastReadMessageId: latestIncoming.id })
-        .catch(() => {});
-    }
+    const unreadIncomingIds = new Set(unreadIncoming.map((message) => message.id));
+    patchConversationMessagePages(userId, conversationId, (message) =>
+      unreadIncomingIds.has(message.id) ? { ...message, status: 'READ', updatedAt: Date.now() } : message
+    );
+    markConversationReadInCache(userId, conversationId);
+    void (async () => {
+      try {
+        const success = await messagingService.markAsRead({ conversationId, lastReadMessageId: latestIncoming.id });
+        if (!success) throw new Error('Mark-as-read was not accepted.');
+      } catch {
+        if (requestSessionVersion !== chatSessionVersion) return;
+        set((state) => {
+          const messages = { ...state.messages };
+          unreadIncoming.forEach((message) => { messages[message.id] = message; });
+          return { messages };
+        });
+        cacheSnapshots.forEach((entry) => {
+          patchConversationMessagePages(userId, conversationId, (message) => message.id === entry.message.id ? entry.message : message);
+        });
+        restoreConversationUnreadCount(userId, conversationId, unreadCountSnapshot);
+      } finally {
+        releaseMessageMutationLock(mutationKey);
+      }
+    })();
   },
 
   clearConversation: (conversationId: string) => {

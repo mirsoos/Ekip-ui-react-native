@@ -1,6 +1,8 @@
 // --- START OF FILE DiscoverScreen.tsx ---
 
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useFocusEffect } from 'expo-router';
 import {
   View,
   Text,
@@ -13,22 +15,23 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EkipCard } from '@/src/features/ekip/components/EkipCard';
-import { ekipService } from '@/src/features/ekip/services/ekipService';
+import { ekipFeedOptions, ekipQueryKeys } from '@/src/features/ekip/services/ekipQueries';
 import { GlassEmpty, GlassButton } from '@/src/components/glass';
 import { AIAssistantBanner } from '../components/AIAssistantBanner';
 import { CommunityMembersRow } from '../components/CommunityMembersRow';
 import { DiscoverFilterSheet, type DiscoverCityOption } from '../components/DiscoverFilterSheet';
 import { DiscoverTrendsRow } from '../components/DiscoverTrendsRow';
-import { trendService } from '../services/trendService';
-import { profileService, ViewerRelationStatusGrpc } from '@/src/features/profile/services/profileService';
+import { trendQueryKeys, trendService } from '../services/trendService';
+import { useCityTrendQueries } from '../services/trendQueries';
+import { profileQueries, profileQueryKeys } from '@/src/features/profile/services/profileQueries';
+import { ViewerRelationStatusGrpc } from '@/src/features/profile/services/profileService';
 import { EkipCardSkeleton, CommunityMembersRowSkeleton } from '@/src/components/common';
 import { useTheme, spacing, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
-import { useToast } from '@/src/lib/ToastContext';
 import { getMultiRowContentPaddingTop } from '@/src/lib/headerLayout';
-import { parseGrpcError } from '@/src/services/grpc';
 import { locationService } from '@/src/services/location/locationService';
 import { useAuthStore } from '@/src/store/authStore';
+import { queryClient } from '@/src/services/queryClient';
 import { useUserStore } from '@/src/store/userStore';
 import type { Group, Profile } from '@/src/types/database';
 import type { CitySearchItemGrpcDto } from '@/src/services/grpc/generated/location_pb';
@@ -92,22 +95,12 @@ export const DiscoverScreen = React.memo(
   ) {
     const profiles = useUserStore((s) => s.profiles);
     const relationStatusById = useUserStore((s) => s.relationStatusById);
+    const meId = useAuthStore((s) => s.me.id);
     const meCityId = useAuthStore((s) => s.me.city_id ?? null);
     const insets = useSafeAreaInsets();
     const { colors } = useTheme();
-    const { t, isRTL, language } = useI18n();
-    const { showToast } = useToast();
-    const languageRef = useRef(language);
-    useEffect(() => {
-      languageRef.current = language;
-    }, [language]);
-
-    const [feedGroups, setFeedGroups] = useState<Group[]>([]);
-    const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
-    const [hasMore, setHasMore] = useState(false);
-    const [isLoadingFeed, setIsLoadingFeed] = useState(false);
-    const [isLoadingMore, setIsLoadingMore] = useState(false);
-    const [isInitialized, setIsInitialized] = useState(false);
+    const { t, isRTL } = useI18n();
+    const [feedPages, setFeedPages] = useState<{ identity: string; cursors: (string | undefined)[] }>({ identity: '', cursors: [undefined] });
     const [isCityResolved, setIsCityResolved] = useState(Boolean(meCityId));
     const [cityItems, setCityItems] = useState<CitySearchItemGrpcDto[]>([]);
     const cityOptions = useMemo<DiscoverCityOption[]>(() => cityItems
@@ -116,10 +109,7 @@ export const DiscoverScreen = React.memo(
         label: (isRTL ? item.nativeName || item.englishName : item.englishName || item.nativeName) || '',
       }))
       .filter((option) => Boolean(option.label)), [cityItems, isRTL]);
-    const [trendingTerms, setTrendingTerms] = useState<string[]>([]);
-    const [userResults, setUserResults] = useState<Profile[]>([]);
-    const [userResultsQuery, setUserResultsQuery] = useState('');
-    const [isSearchingUsers, setIsSearchingUsers] = useState(false);
+    const [debouncedUserQuery, setDebouncedUserQuery] = useState('');
     const [selectedCityId, setSelectedCityId] = useState<string | null>(meCityId ?? null);
 
     const flatListRef = useRef<FlatList<Group>>(null);
@@ -218,90 +208,79 @@ export const DiscoverScreen = React.memo(
     }, []);
 
     const effectiveCityId = cityFilter !== 'all' ? cityFilter : selectedCityId;
-
-    useEffect(() => {
-      if (!effectiveCityId) return;
-      let cancelled = false;
-      void Promise.all([
-        trendService.getCityTrends(effectiveCityId, 6),
-        trendService.getPopularSearchQueries(effectiveCityId, 6),
-      ]).then(([trends, popular]) => {
-        if (cancelled) return;
-        const terms = [...trends.map((item) => item.keyword), ...popular];
-        setTrendingTerms([...new Set(terms.filter(Boolean))].slice(0, 8));
-      }).catch(() => {
-        if (!cancelled) setTrendingTerms([]);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }, [effectiveCityId]);
-
-    const feedRequest = useRef<symbol | null>(null);
-    const pendingFeed = useRef(false);
-    const fetchFeedPage = useCallback(
-      async (opts: { cursor?: string; reset?: boolean }) => {
-        const targetCityId = effectiveCityId;
-        if (!targetCityId || (!opts.reset && pendingFeed.current)) return;
-        const request = Symbol();
-        feedRequest.current = request;
-        pendingFeed.current = true;
-        if (opts.reset) {
-          setIsLoadingFeed(true);
-        } else {
-          setIsLoadingMore(true);
-        }
-        try {
-          const res = await ekipService.getEkipFeed({
-            cityId: targetCityId,
-            category: categoryFilter,
-            cursor: opts.cursor,
-            pageSize: 20,
-          });
-          if (request !== feedRequest.current) return;
-          setFeedGroups((prev) => {
-            const items = res.items.map((entry) => entry.group);
-            if (opts.reset) return items;
-            const existing = new Set(prev.map((g) => g.id));
-            return [...prev, ...items.filter((g) => !existing.has(g.id))];
-          });
-          setNextCursor(res.nextCursor);
-          setHasMore(res.hasMore);
-        } catch (err) {
-          if (request !== feedRequest.current) return;
-          showToast(parseGrpcError(err, languageRef.current).message, 'error');
-          if (opts.reset) {
-            setFeedGroups([]);
-            setHasMore(false);
-          }
-        } finally {
-          if (request === feedRequest.current) {
-            pendingFeed.current = false;
-            setIsLoadingFeed(false);
-            setIsLoadingMore(false);
-            setIsInitialized(true);
-          }
-        }
-      },
-      [effectiveCityId, categoryFilter, showToast]
+    const feedIdentity = `${meId}:${effectiveCityId ?? ''}:${categoryFilter}`;
+    const feedCursors = useMemo(
+      () => feedPages.identity === feedIdentity ? feedPages.cursors : [undefined],
+      [feedIdentity, feedPages]
     );
+    const feedQueries = useQueries({ queries: feedCursors.map((cursor) => ekipFeedOptions(meId, {
+      cityId: effectiveCityId ?? '',
+      category: categoryFilter,
+      cursor,
+      pageSize: 20,
+    })) });
+    const feedPageData = feedQueries.map((query) => query.data).filter((page): page is NonNullable<typeof page> => Boolean(page));
+    const feedGroups = useMemo(() => {
+      const byId = new Map<string, Group>();
+      for (const page of feedPageData) for (const entry of page.items) byId.set(entry.group.id, entry.group);
+      return [...byId.values()];
+    }, [feedPageData]);
+    const lastFeedPage = feedPageData[feedPageData.length - 1];
+    const nextCursor = lastFeedPage?.nextCursor;
+    const hasMore = Boolean(lastFeedPage?.hasMore && nextCursor);
+    const isLoadingFeed = Boolean(effectiveCityId && feedQueries[0]?.isPending);
+    const isLoadingMore = Boolean(feedQueries.length > 1 && feedQueries[feedQueries.length - 1]?.isPending);
+    const isInitialized = isCityResolved && (!effectiveCityId || Boolean(feedQueries[0]?.data || feedQueries[0]?.isError));
+    const cityTrendQueries = useCityTrendQueries(meId, effectiveCityId ?? '');
+    const cityTrendItems = cityTrendQueries[0].data;
+    const cityTrendsError = cityTrendQueries[0].isError;
+    const popularQueries = cityTrendQueries[1].data;
+    const popularQueriesError = cityTrendQueries[1].isError;
+    const trendingTerms = useMemo(() => {
+      if (cityTrendsError || popularQueriesError) return [];
+      const terms = [
+        ...(cityTrendItems?.map((item) => item.keyword) ?? []),
+        ...(popularQueries ?? []),
+      ];
+      return [...new Set(terms.filter(Boolean))].slice(0, 8);
+    }, [cityTrendItems, cityTrendsError, popularQueries, popularQueriesError]);
 
-    useEffect(() => {
-      if (!effectiveCityId) return;
-      const timer = setTimeout(() => {
-        void fetchFeedPage({ reset: true });
-      }, 0);
-      return () => {
-        clearTimeout(timer);
-        feedRequest.current = null;
-        pendingFeed.current = false;
-      };
-    }, [effectiveCityId, categoryFilter, fetchFeedPage]);
+    useFocusEffect(useCallback(() => {
+      if (!meId || !effectiveCityId) return;
+      setFeedPages({ identity: feedIdentity, cursors: [undefined] });
+      void queryClient.refetchQueries({
+        queryKey: ekipQueryKeys.feed(meId, {
+          cityId: effectiveCityId,
+          category: categoryFilter,
+          pageSize: 20,
+        }),
+        exact: true,
+        type: 'active',
+      });
+      void queryClient.refetchQueries({
+        queryKey: trendQueryKeys.cityTrends(meId, effectiveCityId, 6),
+        exact: true,
+        type: 'active',
+      });
+      void queryClient.refetchQueries({
+        queryKey: trendQueryKeys.popularSearchQueries(meId, effectiveCityId, 6),
+        exact: true,
+        type: 'active',
+      });
+      const query = search.trim();
+      if (query.length >= 3) {
+        void queryClient.refetchQueries({
+          queryKey: profileQueryKeys.searchUsers(meId, { query, pageSize: 6 }),
+          exact: true,
+          type: 'active',
+        });
+      }
+    }, [categoryFilter, effectiveCityId, feedIdentity, meId, search]));
 
     const handleLoadMore = useCallback(() => {
-      if (!nextCursor || !hasMore || isLoadingMore || isLoadingFeed) return;
-      void fetchFeedPage({ cursor: nextCursor });
-    }, [nextCursor, hasMore, isLoadingMore, isLoadingFeed, fetchFeedPage]);
+      if (!nextCursor || !hasMore || isLoadingMore || !effectiveCityId || feedCursors.includes(nextCursor)) return;
+      setFeedPages({ identity: feedIdentity, cursors: [...feedCursors, nextCursor] });
+    }, [effectiveCityId, feedCursors, feedIdentity, hasMore, isLoadingMore, nextCursor]);
 
     const handleScrollInternal = useCallback(
       (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -350,69 +329,58 @@ export const DiscoverScreen = React.memo(
       onChangeSearch?.(term);
     }, [onChangeSearch]);
 
-    // Search users by username through the backend (min 3 chars).
+    // Keep the search cache keyed by the exact trimmed query and current viewer session.
     useEffect(() => {
       const query = search.trim();
-      if (query.length < 3) {
-        return;
-      }
-      let cancelled = false;
-      const timer = setTimeout(() => {
-        setIsSearchingUsers(true);
-        profileService
-          .searchUsers({ query, pageSize: 6 })
-          .then((res) => {
-            if (cancelled) return;
-            const mapped: Profile[] = res.items.map((item) => ({
-              id: item.id,
-              username: item.username,
-              first_name: item.first_name,
-              last_name: item.last_name,
-              email: null,
-              phone: null,
-              gender: null,
-              age: null,
-              city: null,
-              job: null,
-              bio: null,
-              avatar_url: item.avatar_url,
-              banner_url: null,
-              interests: null,
-              personality_type: null,
-              social_links: null,
-              is_premium: false,
-              is_verified: item.is_verified,
-              is_identity_verified: item.is_identity_verified,
-              level: item.level,
-              xp: 0,
-              xp_to_next: 100,
-              honor_score: 0,
-              reputation_level: `Level ${item.level}`,
-              mood: null,
-              created_at: '',
-            }));
-            setUserResults(mapped);
-            setUserResultsQuery(query);
-            setIsSearchingUsers(false);
-          })
-          .catch(() => {
-            if (!cancelled) {
-              setUserResults([]);
-              setIsSearchingUsers(false);
-            }
-          });
-      }, 350);
+      const timer = setTimeout(() => setDebouncedUserQuery(query.length >= 3 ? query : ''), 350);
       return () => {
-        cancelled = true;
         clearTimeout(timer);
       };
     }, [search]);
 
+    const userSearchQuery = useQuery(profileQueries.searchUsers(meId, {
+      query: debouncedUserQuery,
+      cursor: undefined,
+      pageSize: 6,
+    }));
+
+    const userResults = useMemo((): Profile[] => {
+      if (search.trim().length < 3 || debouncedUserQuery !== search.trim() || !userSearchQuery.data) return [];
+      return userSearchQuery.data.items.map((item) => ({
+        id: item.id,
+        username: item.username,
+        first_name: item.first_name,
+        last_name: item.last_name,
+        email: null,
+        phone: null,
+        gender: null,
+        age: null,
+        city: null,
+        job: null,
+        bio: null,
+        avatar_url: item.avatar_url,
+        banner_url: null,
+        interests: null,
+        personality_type: null,
+        social_links: null,
+        is_premium: false,
+        is_verified: item.is_verified,
+        is_identity_verified: item.is_identity_verified,
+        level: item.level,
+        xp: 0,
+        xp_to_next: 100,
+        honor_score: 0,
+        reputation_level: `Level ${item.level}`,
+        mood: null,
+        created_at: '',
+      }));
+    }, [debouncedUserQuery, search, userSearchQuery.data]);
+
+    const isSearchingUsers = search.trim().length >= 3 && (debouncedUserQuery !== search.trim() || userSearchQuery.isFetching);
+
     const visibleUserResults = useMemo(
-      () => userResultsQuery === search.trim()
-        ? userResults.filter((profile) => relationStatusById[profile.id] !== ViewerRelationStatusGrpc.BLOCKED_BY_ME)
-        : [],
-      [relationStatusById, search, userResults, userResultsQuery]
+      () => userResults.filter((profile) => relationStatusById[profile.id] !== ViewerRelationStatusGrpc.BLOCKED_BY_ME),
+      [relationStatusById, userResults]
     );
 
     const featured = filtered[0];

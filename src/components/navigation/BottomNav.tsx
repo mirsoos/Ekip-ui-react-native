@@ -17,10 +17,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icons, type IconName } from '../../lib/icons';
 import { useAuthStore } from '../../store/authStore';
-import { useConversationStore } from '../../store/conversationStore';
+import { useConversationPages } from '@/src/features/chat/services/conversationQueries';
 import { useTheme } from '../../lib/theme';
 import { useI18n } from '../../lib/i18n';
-import { useNotificationStore } from '@/src/store/notificationStore';
+import { useUnreadNotificationCount } from '@/src/features/notifications/services/notificationQueries';
 
 import { FrostedGlass } from '../glass/FrostedGlass';
 import { EkipLogoButton } from '@/src/features/ekip/components/EkipLogoButton';
@@ -141,7 +141,9 @@ const BottomNavTabItem = React.memo(function BottomNavTabItem({
 export function BottomNavComponent({ active, onChange, paused = false }: BottomNavProps) {
   const insets = useSafeAreaInsets();
   const avatarUrl = useAuthStore((s) => s.me.avatar_url);
-  const unreadNotifs = useNotificationStore((state) => state.unreadCount);
+  const userId = useAuthStore((s) => s.me.id);
+  const unreadNotifs = useUnreadNotificationCount(userId).data ?? 0;
+  const firstConversationPage = useConversationPages(userId, [undefined])[0];
   const { colors, isDark } = useTheme();
   const { t } = useI18n();
 
@@ -164,9 +166,7 @@ export function BottomNavComponent({ active, onChange, paused = false }: BottomN
     [t]
   );
 
-  const unreadChats = useConversationStore((state) =>
-    state.conversations.reduce((sum, c) => sum + c.unread_count, 0)
-  );
+  const unreadChats = firstConversationPage?.data?.items.reduce((sum, c) => sum + c.unread_count, 0) ?? 0;
   const badges: Partial<Record<TabKey, number>> = useMemo(
     () => ({
       chat: unreadChats,

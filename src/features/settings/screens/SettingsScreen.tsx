@@ -1,6 +1,7 @@
 // --- START OF FILE SettingsScreen.tsx ---
 
 import React, { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   View,
   Text,
@@ -22,7 +23,7 @@ import { useTheme, brandColors, spacing, radii, sharedStyles } from '@/src/lib/t
 import { useI18n, LANGUAGES } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
-import { billingService, type MySubscription } from '../services/billingService';
+import { billingQueries } from '../services/billingQueries';
 
 const Moon = getIcon('Moon');
 const Sun = getIcon('Sun');
@@ -59,25 +60,16 @@ export function SettingsScreenComponent({
   const { theme, toggle, colors } = useTheme();
   const { language, setLanguage, t, isRTL } = useI18n();
   const { showToast } = useToast();
+  const myUserId = me.id;
+  const subscriptionQuery = useQuery({
+    ...billingQueries.mySubscription(myUserId || 'unavailable'),
+    enabled: Boolean(myUserId),
+  });
   const [showLanguageSheet, setShowLanguageSheet] = useState(false);
   const [showPremiumSheet, setShowPremiumSheet] = useState(false);
   const [crashTrigger, setCrashTrigger] = useState(false);
-  const [subscription, setSubscription] = useState<MySubscription | null>(null);
-  const [subscriptionLoaded, setSubscriptionLoaded] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void billingService.getMySubscription().then((result) => {
-      if (!cancelled) setSubscription(result);
-    }).catch(() => {
-      if (!cancelled) setSubscription(null);
-    }).finally(() => {
-      if (!cancelled) setSubscriptionLoaded(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const subscription = subscriptionQuery.data;
+  const subscriptionLoaded = !subscriptionQuery.isLoading;
 
   const hasActiveSubscription = Boolean(subscription?.has_subscription && subscription.is_active);
   const subscriptionTitle = !subscriptionLoaded

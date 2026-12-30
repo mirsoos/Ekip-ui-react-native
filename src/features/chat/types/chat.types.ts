@@ -248,6 +248,7 @@ export interface ChatState {
   processOutboxQueue: () => Promise<void>;
 
   // Actions
+  resetChatSession: () => void;
   setCurrentUser: (user: Author) => void;
   setActiveConversation: (conversationId: string | null) => void;
   sendMessage: (

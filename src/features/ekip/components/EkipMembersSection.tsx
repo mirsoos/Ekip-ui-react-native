@@ -12,15 +12,19 @@ export function EkipMembersSection({
   maxMembers,
   onOpenProfile,
   canViewMembers = true,
+  canManageMembers = false,
+  onKickMember,
 }: {
   members: GroupMember[];
   memberCount: number;
   maxMembers: number | null;
   onOpenProfile: (userId: string) => void;
   canViewMembers?: boolean;
+  canManageMembers?: boolean;
+  onKickMember?: (userId: string, memberName: string) => void;
 }) {
   const { colors } = useTheme();
-  const { isRTL } = useI18n();
+  const { isRTL, t } = useI18n();
   const activeMembers = React.useMemo(
     () => members.filter((m) => m.status === 'active' && m.profile),
     [members]
@@ -64,25 +68,30 @@ export function EkipMembersSection({
           const profile = m.profile;
           if (!profile) return null;
           return (
-            <TouchableOpacity
-              activeOpacity={0.75}
-              onPress={() => onOpenProfile(profile.id)}
-              style={styles.memberItem}
-            >
-              <GlassAvatar
-                user={profile}
-                src={profile.avatar_url}
-                name={`${profile.first_name} ${profile.last_name}`}
-                size={40}
-                ring={m.role === 'owner'}
-              />
-              <Text
-                style={[styles.memberName, { color: colors.textSecondary }]}
-                numberOfLines={1}
-              >
-                {profile.first_name}
-              </Text>
-            </TouchableOpacity>
+            <View style={styles.memberItem}>
+              <TouchableOpacity activeOpacity={0.75} onPress={() => onOpenProfile(profile.id)}>
+                <GlassAvatar
+                  user={profile}
+                  src={profile.avatar_url}
+                  name={`${profile.first_name} ${profile.last_name}`}
+                  size={40}
+                  ring={m.role === 'owner'}
+                />
+                <Text style={[styles.memberName, { color: colors.textSecondary }]} numberOfLines={1}>
+                  {profile.first_name}
+                </Text>
+              </TouchableOpacity>
+              {canManageMembers && m.role !== 'owner' && onKickMember ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={t('ekip.removeMemberNamed', { name: profile.first_name })}
+                  onPress={() => onKickMember(profile.id, `${profile.first_name} ${profile.last_name}`.trim())}
+                  style={[styles.kickButton, { backgroundColor: colors.glassThinBg, borderColor: colors.glassBorderStrong }]}
+                >
+                  <Icons.X size={12} color={colors.textSecondary} strokeWidth={2.5} />
+                </TouchableOpacity>
+              ) : null}
+            </View>
           );
           }}
         />
@@ -119,10 +128,22 @@ const styles = StyleSheet.create({
   memberItem: {
     alignItems: 'center',
     width: 52,
+    position: 'relative',
   },
   memberName: {
     fontSize: 11,
     marginTop: 6,
     textAlign: 'center',
+  },
+  kickButton: {
+    position: 'absolute',
+    top: -4,
+    right: -3,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

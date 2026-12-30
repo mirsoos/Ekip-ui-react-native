@@ -19,7 +19,9 @@ import { useToast } from '@/src/lib/ToastContext';
 import { spacing, sharedStyles } from '@/src/lib/theme';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
-import { useNotificationStore } from '@/src/store/notificationStore';
+import { useAuthStore } from '@/src/store/authStore';
+import { useNotificationMutations } from '../services/notificationMutations';
+import { useNotificationPages, useUnreadNotificationCount } from '../services/notificationQueries';
 
 export function NotificationsScreenComponent({
   onBack,
@@ -33,22 +35,30 @@ export function NotificationsScreenComponent({
   onScrollOffsetChange?: (offset: number) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const notifications = useNotificationStore((s) => s.notifications);
-  const hasMore = useNotificationStore((s) => s.hasMore);
-  const isLoading = useNotificationStore((s) => s.isLoading);
-  const fetchNotifications = useNotificationStore((s) => s.fetchNotifications);
-  const fetchMoreNotifications = useNotificationStore((s) => s.fetchMoreNotifications);
-  const markNotificationRead = useNotificationStore((s) => s.markNotificationRead);
-  const markAllNotificationsRead = useNotificationStore((s) => s.markAllNotificationsRead);
+  const userId = useAuthStore((s) => s.me.id);
+  const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
+  const pageQueries = useNotificationPages(userId, cursors);
+  const firstError = pageQueries[0]?.error;
+  const notifications = useMemo(() => {
+    const seen = new Set<string>();
+    return pageQueries.flatMap((query) => query.data?.items ?? []).filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }, [pageQueries]);
+  const lastPage = pageQueries.at(-1)?.data;
+  const hasMore = Boolean(lastPage?.hasMore && lastPage.nextCursor);
+  const isLoading = Boolean(pageQueries[0]?.isLoading || (pageQueries.length > 1 && pageQueries.at(-1)?.isLoading));
+  const unreadCount = useUnreadNotificationCount(userId).data ?? 0;
+  const { markAsRead: markNotificationRead, markAllAsRead: markAllNotificationsRead } = useNotificationMutations(userId);
   const { isRTL, language } = useI18n();
   const { showToast } = useToast();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   useEffect(() => {
-    fetchNotifications({ unreadOnly: false }).catch((err) => {
-      showToast(parseGrpcError(err, language).message, 'error');
-    });
-  }, [fetchNotifications, language, showToast]);
+    if (firstError) showToast(parseGrpcError(firstError, language).message, 'error');
+  }, [firstError, language, showToast]);
 
   const scrollRef = useRef<any>(null);
   const initialOffset = useMemo(
@@ -61,11 +71,12 @@ export function NotificationsScreenComponent({
       onScrollOffsetChange?.(e.nativeEvent.contentOffset.y);
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
       const atBottom = contentOffset.y + layoutMeasurement.height >= contentSize.height - 120;
-      if (atBottom && hasMore && !isLoading) {
-        fetchMoreNotifications().catch(() => {});
+      const nextCursor = lastPage?.nextCursor;
+      if (atBottom && hasMore && !isLoading && nextCursor && !cursors.includes(nextCursor)) {
+        setCursors((current) => current.includes(nextCursor) ? current : [...current, nextCursor]);
       }
     },
-    [onScrollOffsetChange, hasMore, isLoading, fetchMoreNotifications]
+    [onScrollOffsetChange, hasMore, isLoading, lastPage?.nextCursor, cursors]
   );
 
   useEffect(() => {
@@ -85,8 +96,6 @@ export function NotificationsScreenComponent({
     return () => sub.remove();
   }, [onBack]);
 
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
-
   const filtered = useMemo(
     () => notifications.filter((n) => (filter === 'unread' ? !n.is_read : true)),
     [notifications, filter]
@@ -94,7 +103,7 @@ export function NotificationsScreenComponent({
 
   const handleItemPress = useCallback(
     (n: (typeof notifications)[0]) => {
-      markNotificationRead(n.id);
+      void markNotificationRead(n.id).catch(() => {});
       if (n.type === 'chat' && onOpenConversation && n.id) {
         onOpenConversation(n.id);
       }
@@ -132,7 +141,7 @@ export function NotificationsScreenComponent({
           filter={filter}
           onChangeFilter={setFilter}
           unreadCount={unreadCount}
-          onMarkAllRead={markAllNotificationsRead}
+          onMarkAllRead={() => { void markAllNotificationsRead().catch(() => {}); }}
         />
 
         }

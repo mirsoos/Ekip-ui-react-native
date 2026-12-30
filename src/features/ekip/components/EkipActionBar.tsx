@@ -10,8 +10,8 @@ import { useAppData } from '@/src/lib/appData';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { useAuthStore } from '@/src/store/authStore';
-import { useConversationStore } from '@/src/store/conversationStore';
-import { EkipApplicationStatus, ekipService } from '../services/ekipService';
+import { getEkipConversationCached } from '@/src/features/chat/services/conversationQueries';
+import { EkipApplicationStatus } from '../services/ekipService';
 import { parseGrpcError } from '@/src/services/grpc';
 import type { Group } from '@/src/types/database';
 
@@ -21,6 +21,9 @@ export function EkipActionBarComponent({
   onOpenChat,
   onOpenJoinSheet,
   onCancelRequest,
+  onCancelEkip,
+  onLeaveEkip,
+  onToggleManageMembers,
   myApplicationStatus,
   isMember: isMemberOverride,
 }: {
@@ -29,6 +32,9 @@ export function EkipActionBarComponent({
   onOpenChat?: (conversationId: string) => void;
   onOpenJoinSheet?: () => void;
   onCancelRequest?: () => void;
+  onCancelEkip?: () => void;
+  onLeaveEkip?: () => void;
+  onToggleManageMembers?: () => void;
   myApplicationStatus?: number | null;
   isMember?: boolean;
 }) {
@@ -38,7 +44,6 @@ export function EkipActionBarComponent({
   const { t, isRTL, language } = useI18n();
   const { showToast } = useToast();
   const myUserId = useAuthStore((s) => s.me.id);
-  const fetchConversations = useConversationStore((s) => s.fetchConversations);
   const [isOpeningChat, setIsOpeningChat] = useState(false);
 
   const [enterAnim] = useState(() => new Animated.Value(0));
@@ -92,15 +97,15 @@ export function EkipActionBarComponent({
     if (!onOpenChat || isOpeningChat) return;
     setIsOpeningChat(true);
     try {
-      const conversation = await ekipService.getEkipConversation(group.id);
-      await fetchConversations().catch(() => {});
+      const conversation = await getEkipConversationCached(myUserId, group.id);
+      if (!conversation) return;
       onOpenChat(conversation.id);
     } catch (err) {
       showToast(parseGrpcError(err, language).message, 'error');
     } finally {
       setIsOpeningChat(false);
     }
-  }, [group.id, onOpenChat, fetchConversations, showToast, language, isOpeningChat]);
+  }, [group.id, onOpenChat, myUserId, showToast, language, isOpeningChat]);
 
   const rowDirStyle = { flexDirection: (isRTL ? 'row-reverse' : 'row') as 'row' | 'row-reverse' };
 
@@ -137,12 +142,12 @@ export function EkipActionBarComponent({
         {isOwner ? (
           <View style={[styles.row, rowDirStyle]}>
             <View style={{ flex: 1, zIndex: 10 }}>
-              <GlassButton variant="secondary" icon="Edit" fullWidth>
-                {t('common.edit')}
+              <GlassButton variant="danger" icon="X" fullWidth onPress={onCancelEkip}>
+                {t('ekip.cancelEkip')}
               </GlassButton>
             </View>
             <View style={{ flex: 1, zIndex: 10 }}>
-              <GlassButton variant="secondary" icon="Users" fullWidth>
+              <GlassButton variant="secondary" icon="Users" fullWidth onPress={onToggleManageMembers}>
                 {t('ekip.manage')}
               </GlassButton>
             </View>
@@ -160,8 +165,8 @@ export function EkipActionBarComponent({
               </GlassButton>
             </View>
             <View style={{ flex: 1, zIndex: 10 }}>
-              <GlassButton variant="secondary" icon="CheckCircle2" fullWidth>
-                {t('ekip.deployed')}
+              <GlassButton variant="danger" icon="LogOut" fullWidth onPress={onLeaveEkip}>
+                {t('common.leave')}
               </GlassButton>
             </View>
           </View>

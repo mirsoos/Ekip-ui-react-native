@@ -16,6 +16,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isValidAdultBirthDate } from '@/src/features/auth/services/birthDate';
 import { useAuthStore } from '@/src/store/authStore';
 import { authService, MBTI_LABELS } from '@/src/features/auth/services/authService';
+import { sessionStorage } from '@/src/services/grpc/sessionStorage';
+import { useMyProfileQuery } from '@/src/features/auth/services/userQueries';
+import { useUserMutations } from '@/src/features/auth/services/userMutations';
 import type { ProfileDetailsPayload } from '@/src/features/profile/services/profileService';
 import { ProfileMediaEditor, saveProfileMedia, type MediaEdits } from '../components/ProfileMediaEditor';
 import { GlassButton, GlassInput } from '@/src/components/glass';
@@ -26,7 +29,6 @@ import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
-import { profileService } from '@/src/features/profile/services/profileService';
 import { CityPickerSheet, type SelectedCity } from '@/src/features/auth/components/CityPickerSheet';
 import { locationService } from '@/src/services/location/locationService';
 import type { Gender } from '@/src/types/database';
@@ -40,6 +42,9 @@ export function PersonalInfoScreenComponent({
   const insets = useSafeAreaInsets();
   const me = useAuthStore(s => s.me);
   const updateMe = useAuthStore(s => s.updateMe);
+  const sessionId = sessionStorage.getCachedSession()?.userId === me.id ? sessionStorage.getCachedSession()?.sessionId ?? '' : '';
+  const myProfileQuery = useMyProfileQuery(me.id, sessionId);
+  const userMutations = useUserMutations(me.id, sessionId);
   const savedProfile = useRef(me);
   const initial = savedProfile.current;
   const { colors } = useTheme();
@@ -110,11 +115,11 @@ export function PersonalInfoScreenComponent({
           showToast(t('auth.usernameTaken'), 'error');
           return;
         }
-        await profileService.changeUsername(username);
+        await userMutations.changeUsername.mutateAsync(username);
         savedProfile.current = { ...savedProfile.current, username: username.trim().toLowerCase() };
       }
       if (Object.keys(patch).length) {
-        if (!await profileService.updateProfileDetails(patch)) throw new Error('Profile details were not saved');
+        await userMutations.updateProfileDetails.mutateAsync(patch);
         savedProfile.current = {
           ...savedProfile.current,
           first_name: firstName.trim(), last_name: lastName.trim(), job: job.trim() || null,
@@ -123,26 +128,27 @@ export function PersonalInfoScreenComponent({
         };
       }
       if (JSON.stringify(interests) !== JSON.stringify(initial.interests ?? [])) {
-        if (!await profileService.updateInterests(interests)) throw new Error('Interests were not saved');
+        await userMutations.updateUserInterests.mutateAsync(interests);
         savedProfile.current = { ...savedProfile.current, interests };
       }
       if (mood.trim() !== (initial.mood ?? '')) {
-        if (!await profileService.setMoodWidget({
+        await userMutations.setMoodWidget.mutateAsync({
         moodEmoji: mood.trim() || undefined, clearMood: !mood.trim(),
         moodColor: initial.mood_color, moodDescription: initial.mood_description,
-        })) throw new Error('Mood was not saved');
+        });
         savedProfile.current = { ...savedProfile.current, mood: mood.trim() || null };
       }
       if (JSON.stringify(links.map(x => [x.platform, x.url])) !== JSON.stringify(Object.entries(initial.social_links ?? {}))) {
-        if (!await profileService.updateSocialLinks(links)) throw new Error('Social links were not saved');
+        await userMutations.updateUserSocialLinks.mutateAsync(links);
         savedProfile.current = {
           ...savedProfile.current,
           social_links: Object.fromEntries(links.map(({ platform, url }) => [platform.trim().toLowerCase(), url.trim()])),
         };
       }
-      await saveProfileMedia(media);
+      await saveProfileMedia(media, (input) => userMutations.updateProfileMedia.mutateAsync(input));
       setMedia({});
-      const refreshed = await authService.fetchProfile(me.id);
+      const { data: refreshed } = await myProfileQuery.refetch();
+      if (!refreshed) throw new Error('Profile refresh returned no data.');
       savedProfile.current = refreshed;
       updateMe(refreshed);
       showToast(isRTL ? 'اطلاعات کاربری با موفقیت به‌روزرسانی شد' : 'Dossier updated successfully');
@@ -151,7 +157,8 @@ export function PersonalInfoScreenComponent({
         onBack();
       }, 1200);
     } catch (err) {
-      await authService.fetchProfile(me.id).then((profile) => {
+      await myProfileQuery.refetch().then(({ data: profile }) => {
+        if (!profile) throw new Error('Profile refresh returned no data.');
         savedProfile.current = profile;
         updateMe(profile);
       }).catch(() => updateMe(savedProfile.current));

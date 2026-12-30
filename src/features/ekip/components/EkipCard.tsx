@@ -18,6 +18,7 @@ import { Icons, type IconName } from '@/src/lib/icons';
 import { useEkipStore } from '@/src/store/ekipStore';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
+import { EkipLifecycleStatusCode } from '../services/ekipService';
 
 const categoryIcons: Record<string, IconName> = {
   entertainment: 'PartyPopper',
@@ -834,6 +835,11 @@ export function EkipCardComponent({
             <View style={styles.tagChip}>
               <Text style={styles.tagChipText}>{typeLabels[group.group_type] ?? group.group_type}</Text>
             </View>
+            {group.lifecycle_status === EkipLifecycleStatusCode.CANCELED ? (
+              <View style={[styles.tagChip, styles.canceledTagChip]}>
+                <Text style={styles.tagChipText}>{t('ekip.statusCanceled')}</Text>
+              </View>
+            ) : null}
             {group.premium_only && (
               <LinearGradient
                 colors={['#eab308', '#f59e0b']}
@@ -933,6 +939,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.15)',
+  },
+  canceledTagChip: {
+    backgroundColor: 'rgba(239, 68, 68, 0.72)',
+    borderColor: 'rgba(255, 255, 255, 0.3)',
   },
   tagChipText: {
     fontSize: 10,

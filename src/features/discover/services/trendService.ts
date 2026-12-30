@@ -1,5 +1,13 @@
 import { grpcClients } from '@/src/services/grpc';
+import { sessionRpcKey } from '@/src/services/queryClient';
 import type { CityTrendItemGrpcDto } from '@/src/services/grpc/generated/trend_pb';
+
+export const trendQueryKeys = {
+  cityTrends: (userId: string, cityId: string, limit = 8) =>
+    sessionRpcKey(userId, 'TrendGrpc', 'GetCityTrends', { cityId, limit }),
+  popularSearchQueries: (userId: string, cityId: string, limit = 8) =>
+    sessionRpcKey(userId, 'TrendGrpc', 'GetPopularSearchQueries', { cityId, limit }),
+};
 
 export const trendService = {
   async getCityTrends(cityId: string, limit = 8): Promise<CityTrendItemGrpcDto[]> {

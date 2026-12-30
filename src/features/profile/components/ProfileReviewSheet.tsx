@@ -7,7 +7,8 @@ import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { parseGrpcError } from '@/src/services/grpc';
-import { profileService } from '../services/profileService';
+import { useAuthStore } from '@/src/store/authStore';
+import { useProfileActivityMutations } from '../services/profileActivityQueries';
 import type { Group } from '@/src/types/database';
 
 export function ProfileReviewSheet({
@@ -26,6 +27,8 @@ export function ProfileReviewSheet({
   const { colors } = useTheme();
   const { isRTL, language, t } = useI18n();
   const { showToast } = useToast();
+  const viewerId = useAuthStore((state) => state.me.id);
+  const { submitProfileReview } = useProfileActivityMutations(viewerId);
 
   const [score, setScore] = useState(5);
   const [ekipId, setEkipId] = useState('');
@@ -36,7 +39,7 @@ export function ProfileReviewSheet({
     if (!targetUserId || !ekipId.trim() || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      await profileService.submitProfileReview({
+      await submitProfileReview.mutateAsync({
         ekipId: ekipId.trim(),
         targetUserId,
         score,

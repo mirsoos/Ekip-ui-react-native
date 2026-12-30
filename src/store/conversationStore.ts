@@ -3,6 +3,7 @@ import { messagingService } from '../features/chat/services/messagingService';
 import type { Conversation } from '../types/database';
 
 let listVersion = 0;
+const seenRealtimeMessageIds = new Set<string>();
 
 interface ConversationState {
   conversations: Conversation[];
@@ -13,7 +14,7 @@ interface ConversationState {
   fetchMoreConversations: () => Promise<void>;
   startDirectConversation: (targetUserId: string) => Promise<string>;
   markConversationReadLocal: (conversationId: string) => void;
-  receiveRealtimeMessage: (input: { conversationId: string; previewText: string; createdAtUtc: string; senderId: string; currentUserId: string; isActive: boolean }) => void;
+  receiveRealtimeMessage: (input: { messageId: string; conversationId: string; previewText: string; createdAtUtc: string; senderId: string; currentUserId: string; isActive: boolean }) => boolean;
   resetConversations: () => void;
 }
 
@@ -119,10 +120,16 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     })),
 
   receiveRealtimeMessage: (input) => {
+    if (!input.messageId || seenRealtimeMessageIds.has(input.messageId)) return false;
+    seenRealtimeMessageIds.add(input.messageId);
+    if (seenRealtimeMessageIds.size > 500) {
+      const oldest = seenRealtimeMessageIds.values().next().value;
+      if (oldest) seenRealtimeMessageIds.delete(oldest);
+    }
     const existing = get().conversations.find((conversation) => conversation.id === input.conversationId);
     if (!existing) {
       void get().fetchConversations().catch(() => {});
-      return;
+      return true;
     }
     const shouldCountUnread = input.senderId !== input.currentUserId && !input.isActive;
     const updated = {
@@ -134,10 +141,12 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     set((state) => ({
       conversations: [updated, ...state.conversations.filter((item) => item.id !== input.conversationId)],
     }));
+    return true;
   },
 
   resetConversations: () => {
     listVersion++;
+    seenRealtimeMessageIds.clear();
     set({ conversations: [], isLoading: false, hasMore: false, nextCursor: undefined });
   },
 }));

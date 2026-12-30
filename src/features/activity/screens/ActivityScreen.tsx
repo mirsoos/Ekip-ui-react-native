@@ -1,6 +1,8 @@
 // --- START OF FILE ActivityScreen.tsx ---
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useFocusEffect } from 'expo-router';
 import {
   View,
   Text,
@@ -15,7 +17,6 @@ import {
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useEkipStore } from '@/src/store/ekipStore';
 import { GlassCard, GlassEmpty, GlassBadgeIcon, GlassButton } from '@/src/components/glass';
 import { StatBox } from '@/src/components/common/StatBox';
 import { RequestsModal } from '../components/RequestsModal';
@@ -27,13 +28,22 @@ import { useToast } from '@/src/lib/ToastContext';
 import { getMultiRowContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
 import { useAuthStore } from '@/src/store/authStore';
+import { queryClient } from '@/src/services/queryClient';
 import {
   EkipApplicationStatus,
+  EkipLifecycleStatusCode,
   EkipMemberRole,
-  ekipService,
   type HostEkipApplication,
   type MyEkipApplication,
 } from '@/src/features/ekip/services/ekipService';
+import { useEkipMutations } from '@/src/features/ekip/services/ekipMutations';
+import {
+  ekipApplicationsOptions,
+  ekipQueryKeys,
+  ekipMembersOptions,
+  myEkipApplicationsOptions,
+  userEkipsOptions,
+} from '@/src/features/ekip/services/ekipQueries';
 import type { Group, GroupMember, GroupRequest, Profile } from '@/src/types/database';
 
 const categoryIcons: Record<string, IconName> = {
@@ -66,182 +76,81 @@ export function ActivityScreenComponent({
   initialScrollOffset?: number;
   onScrollOffsetChange?: (offset: number) => void;
 }) {
-  const updateRequest = useEkipStore((s) => s.updateRequest);
   const meId = useAuthStore((s) => s.me.id);
+  const {
+    approveApplication: approveApplicationMutation,
+    rejectApplication: rejectApplicationMutation,
+    cancelApplication: cancelApplicationMutation,
+  } = useEkipMutations(meId);
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { t, isRTL, language } = useI18n();
   const { showToast } = useToast();
 
-  const [myApplications, setMyApplications] = useState<MyEkipApplication[]>([]);
-  const [myApplicationsCursor, setMyApplicationsCursor] = useState<string | undefined>(undefined);
-  const [myApplicationsHasMore, setMyApplicationsHasMore] = useState(false);
-  const [isLoadingMyApplications, setIsLoadingMyApplications] = useState(false);
-  const [isLoadingMoreMyApplications, setIsLoadingMoreMyApplications] = useState(false);
-  const myApplicationsLoadedRef = useRef(false);
-
-  const loadMyApplications = useCallback(
-    async (cursor?: string) => {
-      const isNextPage = Boolean(cursor);
-      if (isNextPage) setIsLoadingMoreMyApplications(true);
-      else setIsLoadingMyApplications(true);
-      try {
-        const res = await ekipService.getMyEkipApplications({ cursor, pageSize: 20 });
-        setMyApplications((prev) => {
-          const base = isNextPage ? prev : [];
-          const existing = new Set(base.map((item) => item.id));
-          return [...base, ...res.items.filter((item) => !existing.has(item.id))];
-        });
-        setMyApplicationsCursor(res.nextCursor);
-        setMyApplicationsHasMore(res.hasMore && Boolean(res.nextCursor));
-        myApplicationsLoadedRef.current = true;
-      } catch (err) {
-        showToast(parseGrpcError(err, language).message, 'error');
-      } finally {
-        if (isNextPage) setIsLoadingMoreMyApplications(false);
-        else setIsLoadingMyApplications(false);
-      }
-    },
-    [language, showToast]
-  );
-
-  const [createdGroups, setCreatedGroups] = useState<Group[]>([]);
-  const [createdCursor, setCreatedCursor] = useState<string | undefined>(undefined);
-  const [createdHasMore, setCreatedHasMore] = useState(false);
-  const [isLoadingCreated, setIsLoadingCreated] = useState(false);
-  const [isLoadingMoreCreated, setIsLoadingMoreCreated] = useState(false);
-  const createdUserIdRef = useRef<string | null>(null);
-
-  const [joinedGroups, setJoinedGroups] = useState<Group[]>([]);
-  const [joinedCursor, setJoinedCursor] = useState<string | undefined>(undefined);
-  const [joinedHasMore, setJoinedHasMore] = useState(false);
-  const [isLoadingJoined, setIsLoadingJoined] = useState(false);
-  const [isLoadingMoreJoined, setIsLoadingMoreJoined] = useState(false);
-  const joinedUserIdRef = useRef<string | null>(null);
+  const [pageCursors, setPageCursors] = useState<Record<string, (string | undefined)[]>>({});
+  const cursorPages = (key: string) => pageCursors[key] ?? [undefined];
 
   const [internalTab] = useState('created');
   const activeTab = onChangeTab ? tab : internalTab;
 
-  const loadCreatedEkips = useCallback(
-    async (cursor?: string) => {
-      if (!meId) return;
-      const isNextPage = Boolean(cursor);
-      if (isNextPage) setIsLoadingMoreCreated(true);
-      else setIsLoadingCreated(true);
+  const myApplicationCursors = cursorPages('applications');
+  const createdCursors = cursorPages('created');
+  const joinedCursors = cursorPages('joined');
+  const myApplicationQueries = useQueries({ queries: myApplicationCursors.map((cursor) => ({
+    ...myEkipApplicationsOptions(meId, { cursor, pageSize: 20 }), enabled: Boolean(meId && activeTab === 'requested'),
+  })) });
+  const createdQueries = useQueries({ queries: createdCursors.map((cursor) => ({
+    ...userEkipsOptions(meId, { targetUserId: meId, roleFilter: EkipMemberRole.HOST, cursor, pageSize: 20 }),
+    enabled: Boolean(meId && activeTab === 'created'),
+  })) });
+  const joinedParticipantQueries = useQueries({ queries: joinedCursors.map((cursor) => ({
+    ...userEkipsOptions(meId, { targetUserId: meId, roleFilter: EkipMemberRole.PARTICIPANT, cursor, pageSize: 20 }),
+    enabled: Boolean(meId && activeTab === 'joined'),
+  })) });
+  const joinedCompanionQuery = useQuery({
+    ...userEkipsOptions(meId, { targetUserId: meId, roleFilter: EkipMemberRole.HOST_COMPANION, pageSize: 20 }),
+    enabled: Boolean(meId && activeTab === 'joined'),
+  });
+  const myApplications = myApplicationQueries.flatMap((query) => query.data?.items ?? []);
+  const createdGroups = createdQueries.flatMap((query) => query.data?.items.map((entry) => entry.group) ?? []);
+  const joinedGroups = useMemo(() => [...new Map([
+    ...joinedParticipantQueries.flatMap((query) => query.data?.items.map((entry) => entry.group) ?? []),
+    ...(joinedCompanionQuery.data?.items.map((entry) => entry.group) ?? []),
+  ].map((group) => [group.id, group])).values()], [joinedParticipantQueries, joinedCompanionQuery.data?.items]);
+  const myApplicationsLastPage = myApplicationQueries.at(-1)?.data;
+  const createdLastPage = createdQueries.at(-1)?.data;
+  const joinedLastPage = joinedParticipantQueries.at(-1)?.data;
+  const myApplicationsCursor = myApplicationsLastPage?.nextCursor;
+  const createdCursor = createdLastPage?.nextCursor;
+  const joinedCursor = joinedLastPage?.nextCursor;
+  const myApplicationsHasMore = Boolean(myApplicationsLastPage?.hasMore && myApplicationsCursor);
+  const createdHasMore = Boolean(createdLastPage?.hasMore && createdCursor);
+  const joinedHasMore = Boolean(joinedLastPage?.hasMore && joinedCursor);
+  const isLoadingMyApplications = Boolean(myApplicationQueries[0]?.isPending);
+  const isLoadingCreated = Boolean(createdQueries[0]?.isPending);
+  const isLoadingJoined = Boolean(joinedParticipantQueries[0]?.isPending);
+  const isLoadingMoreMyApplications = Boolean(myApplicationQueries.at(-1)?.isFetching && myApplicationCursors.length > 1);
+  const isLoadingMoreCreated = Boolean(createdQueries.at(-1)?.isFetching && createdCursors.length > 1);
+  const isLoadingMoreJoined = Boolean(joinedParticipantQueries.at(-1)?.isFetching && joinedCursors.length > 1);
 
-      try {
-        const res = await ekipService.getUserEkips({
-          targetUserId: meId,
-          roleFilter: EkipMemberRole.HOST,
-          cursor,
-          pageSize: 20,
-        });
-        const nextGroups = res.items.map((entry) => entry.group);
-        setCreatedGroups((prev) => {
-          if (!isNextPage) return nextGroups;
-          const existingIds = new Set(prev.map((g) => g.id));
-          return [...prev, ...nextGroups.filter((g) => !existingIds.has(g.id))];
-        });
-        setCreatedCursor(res.nextCursor);
-        setCreatedHasMore(res.hasMore && Boolean(res.nextCursor));
-        createdUserIdRef.current = meId;
-      } catch (err) {
-        showToast(parseGrpcError(err, language).message, 'error');
-      } finally {
-        if (isNextPage) setIsLoadingMoreCreated(false);
-        else setIsLoadingCreated(false);
-      }
-    },
-    [meId, showToast, language]
-  );
-
-  const loadJoinedEkips = useCallback(
-    async (cursor?: string) => {
-      if (!meId) return;
-      const isNextPage = Boolean(cursor);
-      if (isNextPage) setIsLoadingMoreJoined(true);
-      else setIsLoadingJoined(true);
-
-      try {
-        const participantPromise = ekipService.getUserEkips({
-          targetUserId: meId,
-          roleFilter: EkipMemberRole.PARTICIPANT,
-          cursor,
-          pageSize: 20,
-        });
-
-        const [participantRes, companionRes] = await Promise.all([
-          participantPromise,
-          !isNextPage
-            ? ekipService
-                .getUserEkips({
-                  targetUserId: meId,
-                  roleFilter: EkipMemberRole.HOST_COMPANION,
-                  pageSize: 20,
-                })
-                .catch(() => ({ items: [], nextCursor: undefined, hasMore: false }))
-            : Promise.resolve({ items: [], nextCursor: undefined, hasMore: false }),
-        ]);
-
-        const merged = [
-          ...participantRes.items.map((entry) => entry.group),
-          ...companionRes.items.map((entry) => entry.group),
-        ];
-
-        setJoinedGroups((prev) => {
-          const base = isNextPage ? prev : [];
-          const seen = new Set(base.map((g) => g.id));
-          const unique = [...base];
-          for (const g of merged) {
-            if (!seen.has(g.id)) {
-              seen.add(g.id);
-              unique.push(g);
-            }
-          }
-          return unique;
-        });
-        setJoinedCursor(participantRes.nextCursor);
-        setJoinedHasMore(participantRes.hasMore && Boolean(participantRes.nextCursor));
-        joinedUserIdRef.current = meId;
-      } catch (err) {
-        showToast(parseGrpcError(err, language).message, 'error');
-      } finally {
-        if (isNextPage) setIsLoadingMoreJoined(false);
-        else setIsLoadingJoined(false);
-      }
-    },
-    [meId, showToast, language]
-  );
-
-  useEffect(() => {
-    if (!meId) return;
-    if (activeTab === 'created' && createdUserIdRef.current === meId) return;
-    if (activeTab === 'joined' && joinedUserIdRef.current === meId) return;
-    if (activeTab === 'requested') {
-      if (myApplicationsLoadedRef.current) return;
-      let cancelled = false;
-      const timer = setTimeout(() => {
-        if (cancelled) return;
-        void loadMyApplications();
-      }, 0);
-      return () => {
-        cancelled = true;
-        clearTimeout(timer);
-      };
-    }
-    if (activeTab !== 'created' && activeTab !== 'joined') return;
-
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      if (cancelled) return;
-      if (activeTab === 'created') void loadCreatedEkips();
-      else if (activeTab === 'joined') void loadJoinedEkips();
-    }, 0);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [meId, activeTab, loadCreatedEkips, loadJoinedEkips, loadMyApplications]);
+  const loadCreatedEkips = useCallback((cursor?: string) => {
+    setPageCursors((state) => ({
+      ...state,
+      created: cursor && !createdCursors.includes(cursor) ? [...createdCursors, cursor] : [undefined],
+    }));
+  }, [createdCursors]);
+  const loadJoinedEkips = useCallback((cursor?: string) => {
+    setPageCursors((state) => ({
+      ...state,
+      joined: cursor && !joinedCursors.includes(cursor) ? [...joinedCursors, cursor] : [undefined],
+    }));
+  }, [joinedCursors]);
+  const loadMyApplications = useCallback((cursor?: string) => {
+    setPageCursors((state) => ({
+      ...state,
+      applications: cursor && !myApplicationCursors.includes(cursor) ? [...myApplicationCursors, cursor] : [undefined],
+    }));
+  }, [myApplicationCursors]);
 
   const flatListRef = useRef<FlatList<Group | MyEkipApplication>>(null);
   const initialOffset = useMemo(
@@ -267,12 +176,52 @@ export function ActivityScreenComponent({
 
   const [showRequests, setShowRequests] = useState(false);
   const [requestsGroupId, setRequestsGroupId] = useState<string | null>(null);
-  const [pendingRequests, setPendingRequests] = useState<GroupRequest[]>([]);
-  const [isLoadingRequests, setIsLoadingRequests] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [membersGroupId, setMembersGroupId] = useState<string | null>(null);
-  const [activeGroupMembers, setActiveGroupMembers] = useState<GroupMember[]>([]);
-  const [isLoadingMembers, setIsLoadingMembers] = useState(false);
+  const requestsQuery = useQuery({
+    ...ekipApplicationsOptions(meId, {
+      ekipId: requestsGroupId ?? '',
+      statusFilter: EkipApplicationStatus.PENDING_HOST_APPROVAL,
+      pageSize: 50,
+    }),
+    enabled: Boolean(meId && showRequests && requestsGroupId),
+  });
+  const membersQuery = useQuery({
+    ...ekipMembersOptions(meId, { ekipId: membersGroupId ?? '', pageSize: 50 }),
+    enabled: Boolean(meId && showMembers && membersGroupId),
+  });
+  useFocusEffect(useCallback(() => {
+    if (!meId) return;
+    if (activeTab === 'requested') {
+      setPageCursors((state) => ({ ...state, applications: [undefined] }));
+      void queryClient.invalidateQueries({ queryKey: ekipQueryKeys.myApplications(meId, { pageSize: 20 }), exact: true, refetchType: 'active' });
+    } else if (activeTab === 'created') {
+      setPageCursors((state) => ({ ...state, created: [undefined] }));
+      void queryClient.invalidateQueries({
+        queryKey: ekipQueryKeys.userEkips(meId, { targetUserId: meId, roleFilter: EkipMemberRole.HOST, pageSize: 20 }),
+        exact: true, refetchType: 'active',
+      });
+    } else if (activeTab === 'joined') {
+      setPageCursors((state) => ({ ...state, joined: [undefined] }));
+      void queryClient.invalidateQueries({
+        queryKey: ekipQueryKeys.userEkips(meId, { targetUserId: meId, roleFilter: EkipMemberRole.PARTICIPANT, pageSize: 20 }),
+        exact: true, refetchType: 'active',
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ekipQueryKeys.userEkips(meId, { targetUserId: meId, roleFilter: EkipMemberRole.HOST_COMPANION, pageSize: 20 }),
+        exact: true, refetchType: 'active',
+      });
+    }
+    if (showRequests && requestsGroupId) {
+      void queryClient.invalidateQueries({
+        queryKey: ekipQueryKeys.applications(meId, { ekipId: requestsGroupId, statusFilter: EkipApplicationStatus.PENDING_HOST_APPROVAL, pageSize: 50 }),
+        exact: true, refetchType: 'active',
+      });
+    }
+    if (showMembers && membersGroupId) {
+      void queryClient.invalidateQueries({ queryKey: ekipQueryKeys.members(meId, { ekipId: membersGroupId, pageSize: 50 }), exact: true, refetchType: 'active' });
+    }
+  }, [activeTab, meId, membersGroupId, requestsGroupId, showMembers, showRequests]));
 
   const toHostRequest = useCallback(
     (application: HostEkipApplication, group: Group): GroupRequest => {
@@ -318,73 +267,52 @@ export function ActivityScreenComponent({
     []
   );
 
-  const loadPendingRequests = useCallback(
-    async (group: Group) => {
-      setIsLoadingRequests(true);
-      try {
-        const res = await ekipService.getEkipApplications({
-          ekipId: group.id,
-          statusFilter: EkipApplicationStatus.PENDING_HOST_APPROVAL,
-          pageSize: 50,
-        });
-        setPendingRequests(res.items.map((application) => toHostRequest(application, group)));
-      } catch (err) {
-        showToast(parseGrpcError(err, language).message, 'error');
-      } finally {
-        setIsLoadingRequests(false);
-      }
-    },
-    [language, showToast, toHostRequest]
+  const activeRequestsGroup = createdGroups.find((group) => group.id === requestsGroupId);
+  const pendingRequests = useMemo(
+    () => activeRequestsGroup ? (requestsQuery.data?.items ?? []).map((item) => toHostRequest(item, activeRequestsGroup)) : EMPTY_GROUP_REQUESTS,
+    [activeRequestsGroup, requestsQuery.data?.items, toHostRequest]
   );
-
-  const loadMembers = useCallback(async (groupId: string) => {
-    setIsLoadingMembers(true);
-    try {
-      const res = await ekipService.getEkipMembers({ ekipId: groupId, pageSize: 50 });
-      const mapped: GroupMember[] = res.items.map((item) => ({
-        id: item.id,
-        group_id: groupId,
-        user_id: item.user_id,
-        role: item.role === EkipMemberRole.HOST ? 'owner' : 'member',
-        status: 'active',
-        joined_at: item.joined_at,
-        profile: {
-          id: item.user_id,
-          username: item.username,
-          first_name: item.first_name,
-          last_name: item.last_name,
-          email: null,
-          phone: null,
-          gender: null,
-          age: null,
-          city: null,
-          job: null,
-          bio: null,
-          avatar_url: item.avatar_url,
-          banner_url: null,
-          interests: null,
-          personality_type: null,
-          social_links: null,
-          is_premium: false,
-          is_verified: item.is_verified,
-          is_identity_verified: item.is_identity_verified,
-          level: 1,
-          xp: 0,
-          xp_to_next: 100,
-          honor_score: 0,
-          reputation_level: 'Level 1',
-          mood: null,
-          created_at: item.joined_at,
-        },
-      }));
-      setActiveGroupMembers(mapped);
-    } catch (err) {
-      showToast(parseGrpcError(err, language).message, 'error');
-      setActiveGroupMembers([]);
-    } finally {
-      setIsLoadingMembers(false);
-    }
-  }, [language, showToast]);
+  const activeGroupMembers = useMemo<GroupMember[]>(() => {
+    if (!membersGroupId) return EMPTY_GROUP_MEMBERS;
+    return (membersQuery.data?.items ?? []).map((item) => ({
+      id: item.id,
+      group_id: membersGroupId,
+      user_id: item.user_id,
+      role: item.role === EkipMemberRole.HOST ? 'owner' : 'member',
+      status: 'active',
+      joined_at: item.joined_at,
+      profile: {
+        id: item.user_id,
+        username: item.username,
+        first_name: item.first_name,
+        last_name: item.last_name,
+        email: null,
+        phone: null,
+        gender: null,
+        age: null,
+        city: null,
+        job: null,
+        bio: null,
+        avatar_url: item.avatar_url,
+        banner_url: null,
+        interests: null,
+        personality_type: null,
+        social_links: null,
+        is_premium: false,
+        is_verified: item.is_verified,
+        is_identity_verified: item.is_identity_verified,
+        level: 1,
+        xp: 0,
+        xp_to_next: 100,
+        honor_score: 0,
+        reputation_level: 'Level 1',
+        mood: null,
+        created_at: item.joined_at,
+      },
+    }));
+  }, [membersGroupId, membersQuery.data?.items]);
+  const isLoadingRequests = requestsQuery.isLoading;
+  const isLoadingMembers = membersQuery.isLoading;
 
   const pendingRequestsByGroup = useMemo(() => {
     const pendingMap = new Map<string, GroupRequest[]>();
@@ -397,61 +325,51 @@ export function ActivityScreenComponent({
   const handleAccept = useCallback(
     async (reqId: string, profileName: string, groupTitle: string) => {
       const target = pendingRequests.find((r) => r.id === reqId);
+      const ekipId = target?.group_id ?? requestsGroupId;
+      if (!ekipId) return;
       try {
-        await ekipService.approveApplication(reqId);
-        setPendingRequests((prev) => prev.filter((r) => r.id !== reqId));
-        if (target) {
-          setCreatedGroups((prev) =>
-            prev.map((g) => (g.id === target.group_id ? { ...g, member_count: g.member_count + 1 } : g))
-          );
-        }
-        updateRequest(reqId, 'accepted');
+        await approveApplicationMutation({ applicationId: reqId, ekipId });
+        setPageCursors((state) => ({ ...state, created: [undefined] }));
         showToast(isRTL ? 'درخواست پذیرفته شد' : 'Request accepted');
       } catch (err) {
         showToast(parseGrpcError(err, language).message, 'error');
       }
     },
-    [pendingRequests, isRTL, language, updateRequest, showToast]
+    [pendingRequests, requestsGroupId, approveApplicationMutation, isRTL, language, showToast]
   );
 
   const handleReject = useCallback(
     async (reqId: string) => {
+      const target = pendingRequests.find((r) => r.id === reqId);
+      const ekipId = target?.group_id ?? requestsGroupId;
+      if (!ekipId) return;
       try {
-        await ekipService.rejectApplication(reqId);
-        setPendingRequests((prev) => prev.filter((r) => r.id !== reqId));
-        updateRequest(reqId, 'rejected');
+        await rejectApplicationMutation({ applicationId: reqId, ekipId });
         showToast(isRTL ? 'درخواست رد شد' : 'Request rejected');
       } catch (err) {
         showToast(parseGrpcError(err, language).message, 'error');
       }
     },
-    [isRTL, language, updateRequest, showToast]
+    [pendingRequests, requestsGroupId, rejectApplicationMutation, isRTL, language, showToast]
   );
 
   const openRequests = useCallback((groupId: string) => {
     setRequestsGroupId(groupId);
     setShowRequests(true);
-    const group = createdGroups.find((g) => g.id === groupId);
-    if (group) {
-      setPendingRequests([]);
-      void loadPendingRequests(group);
-    }
-  }, [createdGroups, loadPendingRequests]);
+  }, [setRequestsGroupId, setShowRequests]);
 
   const closeRequests = useCallback(() => {
     setShowRequests(false);
-  }, []);
+  }, [setShowRequests]);
 
   const openMembers = useCallback((groupId: string) => {
     setMembersGroupId(groupId);
     setShowMembers(true);
-    setActiveGroupMembers([]);
-    void loadMembers(groupId);
-  }, [loadMembers]);
+  }, [setMembersGroupId, setShowMembers]);
 
   const closeMembers = useCallback(() => {
     setShowMembers(false);
-  }, []);
+  }, [setShowMembers]);
 
   const activeGroupRequests = requestsGroupId
     ? pendingRequestsByGroup.get(requestsGroupId) ?? EMPTY_GROUP_REQUESTS
@@ -476,21 +394,17 @@ export function ActivityScreenComponent({
 
   const handleCancelApplication = useCallback(
     async (applicationId: string) => {
+      const target = myApplications.find((application) => application.id === applicationId);
+      if (!target) return;
       try {
-        await ekipService.cancelEkipApplication(applicationId);
-        setMyApplications((prev) =>
-          prev.map((application) =>
-            application.id === applicationId
-              ? { ...application, status: EkipApplicationStatus.CANCELED }
-              : application
-          )
-        );
+        await cancelApplicationMutation({ applicationId, ekipId: target.ekip_id });
+        setPageCursors((state) => ({ ...state, applications: [undefined] }));
         showToast(isRTL ? 'درخواست عضویت لغو شد' : 'Join request cancelled');
       } catch (err) {
         showToast(parseGrpcError(err, language).message, 'error');
       }
     },
-    [isRTL, language, showToast]
+    [myApplications, cancelApplicationMutation, isRTL, language, showToast]
   );
 
   const listData = useMemo<(Group | MyEkipApplication)[]>(
@@ -583,6 +497,11 @@ export function ActivityScreenComponent({
                       {typeLabels[group.group_type] ?? group.group_type}
                     </Text>
                   </View>
+                  {group.lifecycle_status === EkipLifecycleStatusCode.CANCELED ? (
+                    <View style={[styles.tagChip, styles.canceledTagChip]}>
+                      <Text style={styles.tagChipText}>{t('ekip.statusCanceled')}</Text>
+                    </View>
+                  ) : null}
                   {group.premium_only && (
                     <LinearGradient
                       colors={[colors.warning, colors.brandAmber]}
@@ -1104,6 +1023,10 @@ const styles = StyleSheet.create({
     borderRadius: radii.input,
     borderWidth: 1,
     borderColor: themeColors.dark.glassBorder,
+  },
+  canceledTagChip: {
+    backgroundColor: 'rgba(239, 68, 68, 0.72)',
+    borderColor: 'rgba(255, 255, 255, 0.3)',
   },
   tagChipText: {
     fontSize: 10,

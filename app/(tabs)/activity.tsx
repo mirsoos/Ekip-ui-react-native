@@ -5,12 +5,13 @@ import { ScreenLayout } from '@/src/components/common/ScreenLayout';
 import { useAuthStore } from '@/src/store/authStore';
 import { useEkipStore } from '@/src/store/ekipStore';
 import { useNotificationStore } from '@/src/store/notificationStore';
+import { useUnreadNotificationCount } from '@/src/features/notifications/services/notificationQueries';
 
 export default function ActivityRoute() {
   const router = useRouter();
   const me = useAuthStore((s) => s.me);
   const upsertGroup = useEkipStore((s) => s.upsertGroup);
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
+  const unreadCount = useUnreadNotificationCount(me.id).data ?? 0;
   const openNotifications = useNotificationStore((s) => s.openSheet);
   const [tab, setTab] = useState('created');
 

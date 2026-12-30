@@ -199,6 +199,7 @@ function mapFeedItemToEntry(dto: EkipFeedItemGrpcDto, coverUrl: string | null): 
         : new Date().toISOString(),
       views: 0,
       member_count: dto.approvedMembersCount,
+      lifecycle_status: dto.lifecycleStatus,
       created_at: new Date().toISOString(),
       owner: {
         id: dto.creatorId,
@@ -269,6 +270,7 @@ export async function mapUserEkipDtoToEntry(dto: UserEkipItemGrpcDto): Promise<U
       : new Date().toISOString(),
     views: 0,
     member_count: dto.approvedMembersCount,
+    lifecycle_status: dto.lifecycleStatus,
     created_at: dto.joinedAtUtc
       ? timestampDate(dto.joinedAtUtc).toISOString()
       : new Date().toISOString(),
@@ -321,6 +323,7 @@ async function mapDetailsToGroup(dto: EkipDetailsGrpcResponse): Promise<Group> {
       : new Date().toISOString(),
     views: dto.viewsCount,
     member_count: dto.approvedMembersCount,
+    lifecycle_status: dto.lifecycleStatus,
     created_at: dto.createdAtUtc
       ? timestampDate(dto.createdAtUtc).toISOString()
       : new Date().toISOString(),
@@ -487,6 +490,16 @@ export const ekipService = {
     return res.ekipId;
   },
 
+  async checkInMember(params: { ekipId: string; latitude: number; longitude: number }): Promise<void> {
+    const res = await grpcClients.ekip.checkInMember({
+      idempotencyKey: createIdempotencyKey(),
+      ekipId: params.ekipId,
+      latitude: params.latitude,
+      longitude: params.longitude,
+    });
+    if (!res.success) throw new Error('Ekip check-in was not accepted.');
+  },
+
   async applyToEkip(params: {
     ekipId: string;
     joinType: number;
@@ -508,6 +521,7 @@ export const ekipService = {
       idempotencyKey: createIdempotencyKey(),
       applicationId,
     });
+    if (!res.success) throw new Error('Ekip application approval was not accepted.');
     return res.success;
   },
 
@@ -517,6 +531,7 @@ export const ekipService = {
       applicationId,
       reason: reason?.trim() || undefined,
     });
+    if (!res.success) throw new Error('Ekip application rejection was not accepted.');
     return res.success;
   },
 
@@ -636,6 +651,25 @@ export const ekipService = {
 
   async cancelEkipApplication(applicationId: string): Promise<boolean> {
     const res = await grpcClients.ekipApplication.cancelEkipApplication({ applicationId });
+    if (!res.success) throw new Error('Ekip application cancellation was not accepted.');
+    return res.success;
+  },
+
+  async cancelEkip(ekipId: string, reason: string): Promise<boolean> {
+    const res = await grpcClients.ekip.cancelEkip({ ekipId, reason });
+    if (!res.success) throw new Error('Ekip cancellation was not accepted.');
+    return res.success;
+  },
+
+  async leaveEkip(ekipId: string): Promise<boolean> {
+    const res = await grpcClients.ekip.leaveEkip({ ekipId });
+    if (!res.success) throw new Error('Leaving the Ekip was not accepted.');
+    return res.success;
+  },
+
+  async kickEkipMember(input: { ekipId: string; targetUserId: string; reason: string }): Promise<boolean> {
+    const res = await grpcClients.ekip.kickEkipMember(input);
+    if (!res.success) throw new Error('Removing the Ekip member was not accepted.');
     return res.success;
   },
 
@@ -649,6 +683,7 @@ export const ekipService = {
     lastMessageAt: string | null;
     unreadCount: number;
     isMuted: boolean;
+    themeAssetId: string | null;
   }> {
     const dto = await grpcClients.messaging.getEkipConversation({ ekipId });
     const avatarUrl = await mediaService.resolveMediaUrl(dto.avatarAssetId);
@@ -666,6 +701,7 @@ export const ekipService = {
         : null,
       unreadCount: dto.unreadCount,
       isMuted: dto.isMuted,
+      themeAssetId: dto.themeAssetId ?? null,
     };
   },
 
@@ -676,6 +712,7 @@ export const ekipService = {
 
   async unsaveEkip(ekipId: string): Promise<boolean> {
     const res = await grpcClients.bookmark.unsaveEkip({ ekipId });
+    if (!res.success) throw new Error('Ekip unsave was not accepted.');
     return res.success;
   },
 

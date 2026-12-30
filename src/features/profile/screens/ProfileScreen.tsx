@@ -1,4 +1,7 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useFocusEffect } from 'expo-router';
+import { queryClient } from '@/src/services/queryClient';
 import {
   View,
   Text,
@@ -17,7 +20,8 @@ import { GlassSheet, ProfileScreenSkeleton } from '@/src/components/common';
 import { StatBox } from '@/src/components/common/StatBox';
 import { ProfileHeaderCard } from '../components/ProfileHeaderCard';
 import { ProfileXpCard } from '../components/ProfileXpCard';
-import { authService } from '@/src/features/auth/services/authService';
+import { useMyProfileQuery, userQueryKeys } from '@/src/features/auth/services/userQueries';
+import { sessionStorage } from '@/src/services/grpc/sessionStorage';
 import { ReputationHistorySheet } from '../components/ReputationHistorySheet';
 import { AbuseReportSheet } from '../components/AbuseReportSheet';
 import { ProfileReviewSheet } from '../components/ProfileReviewSheet';
@@ -37,16 +41,16 @@ import { useToast } from '@/src/lib/ToastContext';
 import { Icons, Icon } from '@/src/lib/icons';
 import { parseGrpcError } from '@/src/services/grpc';
 import { EMPTY_PROFILE, useAuthStore } from '@/src/store/authStore';
-import { useUserStore } from '@/src/store/userStore';
-import { ekipService } from '@/src/features/ekip/services/ekipService';
+import { ekipQueryKeys, userEkipsOptions } from '@/src/features/ekip/services/ekipQueries';
 import {
   FriendRequestDirection,
-  profileService,
   ViewerRelationStatusGrpc,
   type UserBadgeItem,
   type UserFriendItem,
   type UserMissionItem,
 } from '../services/profileService';
+import { profileQueries, profileQueryKeys, useUserRelationMutations } from '../services/profileQueries';
+import { profileActivityQueries, profileActivityQueryKeys, useProfileActivityMutations } from '../services/profileActivityQueries';
 import type { Group } from '@/src/types/database';
 
 type ProfileListItem =
@@ -156,12 +160,9 @@ export function ProfileScreenComponent({
 }) {
   const me = useAuthStore((s) => s.me);
   const updateMe = useAuthStore((s) => s.updateMe);
-  const remoteProfile = useUserStore((s) => (userId ? s.profilesById[userId] : undefined));
-  const remoteRelationStatus = useUserStore((s) =>
-    userId ? s.relationStatusById[userId] : undefined
-  );
-  const fetchRemoteProfile = useUserStore((s) => s.fetchProfile);
-  const setRelationStatus = useUserStore((s) => s.setRelationStatus);
+  const sessionId = sessionStorage.getCachedSession()?.userId === me.id
+    ? sessionStorage.getCachedSession()?.sessionId ?? ''
+    : '';
 
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
@@ -174,128 +175,87 @@ export function ProfileScreenComponent({
   const [showReportSheet, setShowReportSheet] = useState(false);
   const [showReviewSheet, setShowReviewSheet] = useState(false);
   const [sharedReviewEkips, setSharedReviewEkips] = useState<Group[]>([]);
-  const [isReviewEkipsLoading, setIsReviewEkipsLoading] = useState(false);
   const [isRelationBusy, setIsRelationBusy] = useState(false);
   const [claimingMissionId, setClaimingMissionId] = useState<string | null>(null);
-  const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
-
-  const [userEkips, setUserEkips] = useState<Group[]>([]);
-  const [isEkipsLoading, setIsEkipsLoading] = useState(false);
-  const [userBadges, setUserBadges] = useState<UserBadgeItem[]>([]);
-  const [isBadgesLoading, setIsBadgesLoading] = useState(false);
-  const [userMissions, setUserMissions] = useState<UserMissionItem[]>([]);
-  const [isMissionsLoading, setIsMissionsLoading] = useState(false);
-  const [userFriends, setUserFriends] = useState<UserFriendItem[]>([]);
-  const [incomingRequests, setIncomingRequests] = useState<UserFriendItem[]>([]);
-  const [isFriendsLoading, setIsFriendsLoading] = useState(false);
 
   const [internalScrollY] = useState(() => new Animated.Value(0));
   const scrollY = externalScrollY ?? internalScrollY;
 
   const isMe = isOwnProfile || (Boolean(me.id) && userId === me.id) || userId === 'me';
   const targetUserId = isMe ? me.id : (userId ?? '');
+  const myProfileQuery = useMyProfileQuery(me.id || 'unavailable', sessionId);
+  const userEkipsQuery = useQuery({
+    ...userEkipsOptions(me.id || 'unavailable', { targetUserId: targetUserId || 'unavailable', pageSize: 30 }),
+    enabled: Boolean(me.id && targetUserId),
+  });
+  const ownEkipsQuery = useQuery({
+    ...userEkipsOptions(me.id || 'unavailable', { targetUserId: me.id || 'unavailable', pageSize: 50 }),
+    enabled: Boolean(me.id),
+  });
+  const userBadgesQuery = useQuery({
+    ...profileActivityQueries.badges(me.id || 'unavailable', targetUserId || 'unavailable'),
+    enabled: Boolean(me.id && targetUserId),
+  });
+  const userMissionsQuery = useQuery({
+    ...profileActivityQueries.missions(me.id || 'unavailable'),
+    enabled: Boolean(me.id && isMe),
+  });
+  const userEkips = useMemo(() => userEkipsQuery.data?.items.map((entry) => entry.group) ?? [], [userEkipsQuery.data?.items]);
+  const userBadges = useMemo(() => userBadgesQuery.data ?? [], [userBadgesQuery.data]);
+  const userMissions = useMemo(() => isMe ? userMissionsQuery.data ?? [] : [], [isMe, userMissionsQuery.data]);
+  const isEkipsLoading = userEkipsQuery.isLoading;
+  const isBadgesLoading = userBadgesQuery.isLoading;
+  const isMissionsLoading = isMe && userMissionsQuery.isLoading;
+  const isReviewEkipsLoading = userEkipsQuery.isLoading || ownEkipsQuery.isLoading;
+  const remoteProfileQuery = useQuery({
+    ...profileQueries.userProfile(me.id || 'unavailable', targetUserId || 'unavailable'),
+    enabled: Boolean(me.id && targetUserId && !isMe),
+  });
+  const profileActivityMutations = useProfileActivityMutations(me.id);
+  const userFriendsQuery = useQuery({
+    ...profileQueries.userFriends(me.id || 'unavailable', { targetUserId: targetUserId || 'unavailable', pageSize: 30 }),
+    enabled: Boolean(me.id && targetUserId),
+  });
+  const incomingRequestsQuery = useQuery({
+    ...profileQueries.pendingFriendRequests(me.id || 'unavailable', {
+      direction: FriendRequestDirection.INCOMING,
+      pageSize: 20,
+    }),
+    enabled: Boolean(me.id && targetUserId && isMe),
+  });
+  useFocusEffect(useCallback(() => {
+    if (!me.id || !targetUserId) return;
+    const activeOnly = { refetchType: 'active' as const };
+    void Promise.all([
+      isMe
+        ? queryClient.invalidateQueries({ queryKey: userQueryKeys.myProfile(me.id, sessionId), exact: true, ...activeOnly })
+        : queryClient.invalidateQueries({ queryKey: profileQueries.userProfile(me.id, targetUserId).queryKey, exact: true, ...activeOnly }),
+      queryClient.invalidateQueries({ queryKey: ekipQueryKeys.userEkips(me.id, { targetUserId, pageSize: 30 }), exact: true, ...activeOnly }),
+      queryClient.invalidateQueries({ queryKey: profileActivityQueryKeys.badges(me.id, targetUserId), exact: true, ...activeOnly }),
+      queryClient.invalidateQueries({ queryKey: profileQueryKeys.friends(me.id, { targetUserId, pageSize: 30 }), exact: true, ...activeOnly }),
+      ...(isMe ? [
+        queryClient.invalidateQueries({ queryKey: profileActivityQueryKeys.missions(me.id), exact: true, ...activeOnly }),
+        queryClient.invalidateQueries({ queryKey: profileQueryKeys.pending(me.id, { direction: FriendRequestDirection.INCOMING, pageSize: 20 }), exact: true, ...activeOnly }),
+      ] : []),
+    ]).catch(() => {});
+  }, [isMe, me.id, sessionId, targetUserId]));
+  const relationMutations = useUserRelationMutations(me.id);
+  const { sendFriendRequest, respondFriendRequest, unfollowUser, blockUser, unblockUser } = relationMutations;
+  const remoteProfile = remoteProfileQuery.data?.profile;
+  const remoteRelationStatus = remoteProfileQuery.data?.viewerRelationStatus;
+  const userFriends = useMemo(() => userFriendsQuery.data?.items ?? [], [userFriendsQuery.data?.items]);
+  const incomingRequests = useMemo(() => incomingRequestsQuery.data?.items ?? [], [incomingRequestsQuery.data?.items]);
+  const isFriendsLoading = userFriendsQuery.isLoading || (isMe && incomingRequestsQuery.isLoading);
+  const profileLoadError = remoteProfileQuery.error
+    ? parseGrpcError(remoteProfileQuery.error, language).message
+    : null;
   const relationStatus = isMe
     ? ViewerRelationStatusGrpc.SELF
     : (remoteRelationStatus ?? ViewerRelationStatusGrpc.NONE);
 
   useEffect(() => {
-    if (!isMe || !me.id) return;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const self = await authService.fetchProfile(me.id);
-        if (!cancelled) {
-          updateMe(self);
-        }
-      } catch {
-        // Keep hydrated cached profile when offline.
-      }
-    }, 0);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [isMe, me.id, updateMe]);
-
-  useEffect(() => {
-    if (isMe || !userId || remoteProfile) return;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        await fetchRemoteProfile(userId);
-        if (!cancelled) setProfileLoadError(null);
-      } catch (err) {
-        if (!cancelled) {
-          setProfileLoadError(parseGrpcError(err, language).message);
-        }
-      }
-    }, 0);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [isMe, userId, remoteProfile, fetchRemoteProfile, language]);
-
-  const loadAllProfileTabs = useCallback(async () => {
-    if (!targetUserId) return;
-
-    setIsEkipsLoading(true);
-    setIsBadgesLoading(true);
-    setIsFriendsLoading(true);
-    if (isMe) setIsMissionsLoading(true);
-
-    const ekipsTask = ekipService
-      .getUserEkips({ targetUserId, pageSize: 30 })
-      .then((res) => setUserEkips(res.items.map((entry) => entry.group)))
-      .catch(() => {})
-      .finally(() => setIsEkipsLoading(false));
-
-    const badgesTask = profileService
-      .getUserBadges(targetUserId)
-      .then((items) => setUserBadges(items))
-      .catch(() => {})
-      .finally(() => setIsBadgesLoading(false));
-
-    const friendsTask = Promise.all([
-      profileService.getUserFriends({ targetUserId, pageSize: 30 }),
-      isMe
-        ? profileService.getPendingFriendRequests({
-            direction: FriendRequestDirection.INCOMING,
-            pageSize: 20,
-          })
-        : Promise.resolve({ items: [] as UserFriendItem[], nextCursor: undefined }),
-    ])
-      .then(([friendsRes, pendingRes]) => {
-        setUserFriends(friendsRes.items);
-        setIncomingRequests(pendingRes.items);
-      })
-      .catch(() => {})
-      .finally(() => setIsFriendsLoading(false));
-
-    const missionsTask = isMe
-      ? profileService
-          .getUserMissions()
-          .then((items) => setUserMissions(items))
-          .catch(() => {})
-          .finally(() => setIsMissionsLoading(false))
-      : Promise.resolve();
-
-    await Promise.allSettled([ekipsTask, badgesTask, friendsTask, missionsTask]);
-  }, [targetUserId, isMe]);
-
-  useEffect(() => {
-    if (!targetUserId) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      if (!cancelled) {
-        void loadAllProfileTabs();
-      }
-    }, 0);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [targetUserId, loadAllProfileTabs]);
+    if (isMe && myProfileQuery.data) updateMe(myProfileQuery.data);
+  }, [isMe, myProfileQuery.data, updateMe]);
 
   const profile = useMemo(() => {
     if (isMe) return me;
@@ -356,23 +316,20 @@ export function ProfileScreenComponent({
       if (claimingMissionId) return;
       setClaimingMissionId(mission.id);
       try {
-        const res = await profileService.claimMissionReward(mission.id, mission.periodKey);
-        setUserMissions((prev) =>
-          prev.map((m) => (m.id === mission.id ? { ...m, isClaimed: true } : m))
-        );
-        updateMe({
-          xp: res.totalXp,
-          level: res.currentLevel,
-          honor_score: res.totalHonor,
-          reputation_level: `Level ${res.currentLevel}`,
+        const res = await profileActivityMutations.claimMissionReward.mutateAsync({
+          missionId: mission.id,
+          periodKey: mission.periodKey,
         });
-        if (res.unlockedBadgeId) {
-          void profileService.getUserBadges(targetUserId).then(setUserBadges).catch(() => {});
-        }
+        updateMe({
+          xp: res.response.totalXp,
+          level: res.response.currentLevel,
+          honor_score: res.response.totalHonor,
+          reputation_level: `Level ${res.response.currentLevel}`,
+        });
         showToast(
           isRTL
-            ? `پاداش چالش (+${res.rewardXp} XP) دریافت شد!`
-            : `Mission reward (+${res.rewardXp} XP) claimed!`,
+            ? `پاداش چالش (+${res.response.rewardXp} XP) دریافت شد!`
+            : `Mission reward (+${res.response.rewardXp} XP) claimed!`,
           'success'
         );
       } catch (err) {
@@ -381,7 +338,7 @@ export function ProfileScreenComponent({
         setClaimingMissionId(null);
       }
     },
-    [claimingMissionId, updateMe, targetUserId, showToast, isRTL, language]
+    [claimingMissionId, profileActivityMutations.claimMissionReward, updateMe, showToast, isRTL, language]
   );
 
   const handleRespondIncomingRequest = useCallback(
@@ -389,17 +346,7 @@ export function ProfileScreenComponent({
       if (isRelationBusy) return;
       setIsRelationBusy(true);
       try {
-        await profileService.respondFriendRequest(requesterId, accept);
-        setIncomingRequests((prev) => prev.filter((r) => r.userId !== requesterId));
-        if (accept && targetUserId) {
-          const friendsRes = await profileService.getUserFriends({ targetUserId, pageSize: 30 });
-          setUserFriends(friendsRes.items);
-          if (!isMe && requesterId === targetUserId) {
-            setRelationStatus(targetUserId, ViewerRelationStatusGrpc.FRIENDS);
-          }
-        } else if (!isMe && requesterId === targetUserId) {
-          setRelationStatus(targetUserId, ViewerRelationStatusGrpc.NONE);
-        }
+        await respondFriendRequest.mutateAsync({ requesterId, accept });
         showToast(
           accept
             ? isRTL
@@ -415,7 +362,7 @@ export function ProfileScreenComponent({
         setIsRelationBusy(false);
       }
     },
-    [isRelationBusy, targetUserId, isMe, setRelationStatus, showToast, isRTL, language]
+    [isRelationBusy, respondFriendRequest, showToast, isRTL, language]
   );
 
   const renderItem = useCallback(
@@ -653,43 +600,34 @@ export function ProfileScreenComponent({
     setShowReportSheet(true);
   }, []);
 
-  const handleOpenReviewSheet = useCallback(async () => {
+  const handleOpenReviewSheet = useCallback(() => {
     setShowActions(false);
-    setIsReviewEkipsLoading(true);
-    try {
-      const [ownEkips, targetEkips] = await Promise.all([
-        ekipService.getUserEkips({ targetUserId: me.id, pageSize: 50 }),
-        ekipService.getUserEkips({ targetUserId, pageSize: 50 }),
-      ]);
-      const ownEkipIds = new Set(ownEkips.items.map((entry) => entry.group.id));
-      setSharedReviewEkips(targetEkips.items.map((entry) => entry.group).filter((ekip) => ownEkipIds.has(ekip.id)));
-      setShowReviewSheet(true);
-    } catch (err) {
-      showToast(parseGrpcError(err, language).message, 'error');
-    } finally {
-      setIsReviewEkipsLoading(false);
+    if (userEkipsQuery.isError || ownEkipsQuery.isError) {
+      showToast(isRTL ? 'اطلاعات اکیپ‌ها بارگذاری نشد' : 'Could not load ekip details', 'error');
+      return;
     }
-  }, [language, me.id, showToast, targetUserId]);
+    const ownEkipIds = new Set((ownEkipsQuery.data?.items ?? []).map((entry) => entry.group.id));
+    setSharedReviewEkips((userEkipsQuery.data?.items ?? [])
+      .map((entry) => entry.group)
+      .filter((ekip) => ownEkipIds.has(ekip.id)));
+    setShowReviewSheet(true);
+  }, [isRTL, ownEkipsQuery.data?.items, ownEkipsQuery.isError, showToast, userEkipsQuery.data?.items, userEkipsQuery.isError]);
 
   const handlePrimaryRelationAction = useCallback(async () => {
     if (!profile.id || isRelationBusy) return;
     setIsRelationBusy(true);
     try {
       if (relationStatus === ViewerRelationStatusGrpc.PENDING_INCOMING) {
-        await profileService.respondFriendRequest(profile.id, true);
-        setRelationStatus(profile.id, ViewerRelationStatusGrpc.FRIENDS);
+        await respondFriendRequest.mutateAsync({ requesterId: profile.id, accept: true });
         showToast(isRTL ? 'درخواست دوستی تایید شد' : 'Friend request accepted');
       } else if (relationStatus === ViewerRelationStatusGrpc.FRIENDS) {
-        await profileService.unfollowUser(profile.id);
-        setRelationStatus(profile.id, ViewerRelationStatusGrpc.NONE);
+        await unfollowUser.mutateAsync(profile.id);
         showToast(isRTL ? 'دوستی / ارتباط لغو شد' : 'Removed friend');
       } else if (relationStatus === ViewerRelationStatusGrpc.BLOCKED_BY_ME) {
-        await profileService.unblockUser(profile.id);
-        setRelationStatus(profile.id, ViewerRelationStatusGrpc.NONE);
+        await unblockUser.mutateAsync(profile.id);
         showToast(isRTL ? 'رفع مسدودی انجام شد' : 'User unblocked');
       } else if (relationStatus === ViewerRelationStatusGrpc.NONE) {
-        await profileService.sendFriendRequest(profile.id);
-        setRelationStatus(profile.id, ViewerRelationStatusGrpc.PENDING_OUTGOING);
+        await sendFriendRequest.mutateAsync(profile.id);
         showToast(isRTL ? 'درخواست دوستی ارسال شد' : 'Friend request sent');
       }
       setShowActions(false);
@@ -698,14 +636,13 @@ export function ProfileScreenComponent({
     } finally {
       setIsRelationBusy(false);
     }
-  }, [profile.id, isRelationBusy, relationStatus, setRelationStatus, isRTL, showToast, language]);
+  }, [profile.id, isRelationBusy, relationStatus, respondFriendRequest, unfollowUser, unblockUser, sendFriendRequest, isRTL, showToast, language]);
 
   const handleRejectIncoming = useCallback(async () => {
     if (!profile.id || isRelationBusy) return;
     setIsRelationBusy(true);
     try {
-      await profileService.respondFriendRequest(profile.id, false);
-      setRelationStatus(profile.id, ViewerRelationStatusGrpc.NONE);
+      await respondFriendRequest.mutateAsync({ requesterId: profile.id, accept: false });
       showToast(isRTL ? 'درخواست دوستی رد شد' : 'Friend request declined');
       setShowActions(false);
     } catch (err) {
@@ -713,19 +650,17 @@ export function ProfileScreenComponent({
     } finally {
       setIsRelationBusy(false);
     }
-  }, [profile.id, isRelationBusy, setRelationStatus, isRTL, showToast, language]);
+  }, [profile.id, isRelationBusy, respondFriendRequest, isRTL, showToast, language]);
 
   const handleToggleBlock = useCallback(async () => {
     if (!profile.id || isRelationBusy) return;
     setIsRelationBusy(true);
     try {
       if (relationStatus === ViewerRelationStatusGrpc.BLOCKED_BY_ME) {
-        await profileService.unblockUser(profile.id);
-        setRelationStatus(profile.id, ViewerRelationStatusGrpc.NONE);
+        await unblockUser.mutateAsync(profile.id);
         showToast(isRTL ? 'رفع مسدودی انجام شد' : 'User unblocked');
       } else {
-        await profileService.blockUser(profile.id);
-        setRelationStatus(profile.id, ViewerRelationStatusGrpc.BLOCKED_BY_ME);
+        await blockUser.mutateAsync(profile.id);
         showToast(isRTL ? 'کاربر مسدود شد' : 'User blocked');
       }
       setShowActions(false);
@@ -734,7 +669,7 @@ export function ProfileScreenComponent({
     } finally {
       setIsRelationBusy(false);
     }
-  }, [profile.id, isRelationBusy, relationStatus, setRelationStatus, isRTL, showToast, language]);
+  }, [profile.id, isRelationBusy, relationStatus, unblockUser, blockUser, isRTL, showToast, language]);
 
   const handleOpenActions = useCallback(() => setShowActions(true), []);
 
@@ -869,7 +804,7 @@ export function ProfileScreenComponent({
     [renderItem]
   );
 
-  if (isLoading) {
+  if (isLoading || (!isMe && remoteProfileQuery.isLoading)) {
     return (
       <View style={styles.container}>
         <ProfileScreenSkeleton />
@@ -889,10 +824,7 @@ export function ProfileScreenComponent({
           <GlassButton
             variant="secondary"
             onPress={() => {
-              setProfileLoadError(null);
-              void fetchRemoteProfile(userId, true).catch((err) => {
-                setProfileLoadError(parseGrpcError(err, language).message);
-              });
+              void remoteProfileQuery.refetch().catch(() => {});
             }}
           >
             {t('common.tryAgain')}

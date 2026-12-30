@@ -360,6 +360,14 @@ export const authService = {
     return grpcClients.user.getMyAccountOverview({});
   },
 
+  async getMyProfilePrivacy() {
+    const response = await grpcClients.user.getMyProfile({});
+    return {
+      isSearchable: response.profile?.isSearchable ?? true,
+      showLastSeen: response.profile?.showLastSeen ?? true,
+    };
+  },
+
   async updateDevicePushToken(fcmPushToken?: string): Promise<boolean> {
     const response = await grpcClients.user.updateDevicePushToken({ fcmPushToken: fcmPushToken ?? '' });
     return response.success;

@@ -74,6 +74,7 @@ export interface Group {
   event_date: string;
   views: number;
   member_count: number;
+  lifecycle_status?: number;
   created_at: string;
   owner?: Profile;
 }

@@ -5,11 +5,12 @@ import { ScreenLayout } from '@/src/components/common/ScreenLayout';
 import { useAuthStore } from '@/src/store/authStore';
 import { useEkipStore } from '@/src/store/ekipStore';
 import { useNotificationStore } from '@/src/store/notificationStore';
+import { useUnreadNotificationCount } from '@/src/features/notifications/services/notificationQueries';
 
 export default function DiscoverRoute() {
   const router = useRouter();
   const me = useAuthStore((s) => s.me);
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
+  const unreadCount = useUnreadNotificationCount(me.id).data ?? 0;
   const openNotifications = useNotificationStore((s) => s.openSheet);
   const upsertGroup = useEkipStore((s) => s.upsertGroup);
   const [search, setSearch] = useState('');

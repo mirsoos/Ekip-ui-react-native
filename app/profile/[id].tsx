@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Animated } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { ProfileScreen, ProfileHeader } from '@/src/features/profile';
 import { ScreenLayout } from '@/src/components/common/ScreenLayout';
 import { EMPTY_PROFILE, useAuthStore } from '@/src/store/authStore';
-import { useUserStore } from '@/src/store/userStore';
+import { profileQueries } from '@/src/features/profile/services/profileQueries';
 
 export default function UserProfileRoute() {
   const router = useRouter();
@@ -13,24 +14,11 @@ export default function UserProfileRoute() {
   const profileId = typeof id === 'string' ? id : id?.[0] || me.id;
   const isOwn = !profileId || profileId === 'me' || (Boolean(me.id) && profileId === me.id);
 
-  const remoteProfile = useUserStore((s) => s.profilesById[profileId]);
-  const isFetching = useUserStore((s) => Boolean(s.loadingProfileIds[profileId]));
-  const fetchProfile = useUserStore((s) => s.fetchProfile);
-
-  useEffect(() => {
-    if (isOwn || !profileId) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      if (!cancelled) {
-        void fetchProfile(profileId).catch(() => {});
-      }
-    }, 0);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [isOwn, profileId, fetchProfile]);
-
+  const profileQuery = useQuery({
+    ...profileQueries.userProfile(me.id || 'unavailable', profileId || 'unavailable'),
+    enabled: Boolean(me.id && profileId && !isOwn),
+  });
+  const remoteProfile = profileQuery.data?.profile;
   const profile = isOwn ? me : (remoteProfile ?? EMPTY_PROFILE);
   const [scrollY] = useState(() => new Animated.Value(0));
 
@@ -49,7 +37,7 @@ export default function UserProfileRoute() {
       <ProfileScreen
         userId={profileId}
         isOwnProfile={isOwn}
-        isLoading={!isOwn && isFetching && !remoteProfile}
+        isLoading={!isOwn && profileQuery.isLoading && !remoteProfile}
         onBack={() => router.back()}
         onOpenGroup={(g) => router.push({ pathname: '/group/[id]', params: { id: g.id } })}
         onOpenProfile={(uid) => router.push({ pathname: '/profile/[id]', params: { id: uid } })}

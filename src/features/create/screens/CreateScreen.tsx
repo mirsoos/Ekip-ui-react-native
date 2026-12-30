@@ -22,11 +22,9 @@ import { GlassInput, GlassToggle } from '@/src/components/glass';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { CoverPicker } from '../components/CoverPicker';
 import { CategoryTypeSelector } from '../components/CategoryTypeSelector';
-import { TagSelector } from '../components/TagSelector';
 import { AISuggestionsSheet } from '../components/AISuggestionsSheet';
 import { SelectMembersSheet } from '../components/SelectMembersSheet';
 import { CityPickerSheet, type SelectedCity } from '@/src/features/auth/components/CityPickerSheet';
-import { allInterests } from '@/src/lib/demoData';
 import { useTheme, spacing, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
@@ -34,7 +32,7 @@ import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
 import { locationService } from '@/src/services/location/locationService';
 import { useAuthStore } from '@/src/store/authStore';
-import { ekipService } from '@/src/features/ekip/services/ekipService';
+import { useEkipMutations } from '@/src/features/ekip/services/ekipMutations';
 import { mediaService, MediaUsageContext } from '@/src/services/media/mediaService';
 import type { Group, GroupCategory, GroupType, Profile } from '@/src/types/database';
 
@@ -80,6 +78,7 @@ export const CreateScreen = React.memo(
     }
   >(function CreateScreen({ onBack, onCreated, onStateChange }, ref) {
     const me = useAuthStore((s) => s.me);
+    const { createEkip: createEkipMutation } = useEkipMutations(me.id);
     const addGroup = useEkipStore((s) => s.addGroup);
     const addNotification = useNotificationStore((s) => s.addNotification);
     const insets = useSafeAreaInsets();
@@ -108,7 +107,7 @@ export const CreateScreen = React.memo(
     const [addressDetail, setAddressDetail] = useState('');
     const [durationHours, setDurationHours] = useState('2');
     const [locationName, setLocationName] = useState('');
-    const [tags, setTags] = useState<string[]>(['عملیات تاکتیکی', 'شناسایی و دیده‌بانی']);
+    const [tags] = useState<string[]>([]);
     const [ageMin, setAgeMin] = useState('');
     const [ageMax, setAgeMax] = useState('');
     const [requiredLevel, setRequiredLevel] = useState('');
@@ -186,12 +185,6 @@ export const CreateScreen = React.memo(
       [groupType]
     );
 
-    const toggleTag = useCallback((tag: string) => {
-      setTags((prev) =>
-        prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
-      );
-    }, []);
-
     const handleCitySelect = useCallback(async (selected: SelectedCity) => {
       setCityId(selected.id);
       setCity(selected.label);
@@ -266,7 +259,7 @@ export const CreateScreen = React.memo(
 
       setIsCreating(true);
       try {
-        const ekipId = await ekipService.createEkip({
+        const ekipId = await createEkipMutation({
           title: title.trim(),
           description: description.trim(),
           category,
@@ -382,6 +375,7 @@ export const CreateScreen = React.memo(
       language,
       showToast,
       onCreated,
+      createEkipMutation,
     ]);
 
     const handleNext = useCallback(() => {
@@ -604,11 +598,6 @@ export const CreateScreen = React.memo(
                   keyboardType="numeric"
                 />
 
-                <TagSelector
-                  availableTags={allInterests}
-                  selectedTags={tags}
-                  onToggleTag={toggleTag}
-                />
               </>
             )}
 

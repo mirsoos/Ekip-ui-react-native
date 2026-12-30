@@ -40,6 +40,8 @@ import { ProfileScreen } from './src/features/profile/screens/ProfileScreen';
 import { ActivityScreen } from './src/features/activity/screens/ActivityScreen';
 import { ChatListScreen, ConversationScreen } from './src/features/chat/screens/ChatScreens';
 import { NotificationsScreen } from './src/features/notifications/screens/NotificationsScreen';
+import { useUnreadNotificationCount } from './src/features/notifications/services/notificationQueries';
+import { useConversationPages, useConversationSummary } from './src/features/chat/services/conversationQueries';
 import { AIAssistant, type AIAssistantHandle } from './src/features/ai/screens/AIAssistant';
 import { SettingsScreen } from './src/features/settings/screens/SettingsScreen';
 import { PlansScreen } from './src/features/settings/screens/PlansScreen';
@@ -317,7 +319,9 @@ const NotificationsSheetHost = React.memo(
 function MainContent() {
   const { t } = useI18n();
   const { isDark } = useTheme();
-  const { me, profiles, conversations, notifications, addMessage } = useAppData();
+  const { me, profiles, addMessage } = useAppData();
+  const unreadNotificationsCount = useUnreadNotificationCount(me.id).data ?? 0;
+  const conversationPages = useConversationPages(me.id, [undefined]);
 
   const [fontsLoaded] = useFonts({
     IranianSans: require('./assets/fonts/IranianSans.ttf'),
@@ -331,6 +335,8 @@ function MainContent() {
   const [onboarded, setOnboarded] = useState(false);
   const [tab, setTab] = useState<TabKey>('discover');
   const [screen, setScreen] = useState<Screen>({ name: 'discover' });
+  const activeConversationId = screen.name === 'conversation' ? screen.conversationId : undefined;
+  const activeConversation = useConversationSummary(me.id, activeConversationId).data;
   const handleAuthSuccess = React.useCallback(() => {
     setAuthed(true);
     setOnboarded(false);
@@ -365,15 +371,7 @@ function MainContent() {
 
   const notificationsSheetRef = React.useRef<NotificationsSheetController>(null);
 
-  const unreadNotificationsCount = React.useMemo(
-    () => notifications.filter((n) => !n.is_read).length,
-    [notifications]
-  );
-
-  const unreadConversationsTotal = React.useMemo(
-    () => conversations.reduce((s, c) => s + c.unread_count, 0),
-    [conversations]
-  );
+  const unreadConversationsTotal = conversationPages[0]?.data?.items.reduce((sum, item) => sum + item.unread_count, 0) ?? 0;
 
   const screenRef = React.useRef(screen);
   screenRef.current = screen;
@@ -889,7 +887,7 @@ function MainContent() {
           />
         )}
         {screen.name === 'conversation' && (() => {
-          const conv = conversations.find((item) => item.id === screen.conversationId);
+          const conv = activeConversation;
           return conv ? (
             <ChatHeader conversation={conv} onBack={pop} />
           ) : null;

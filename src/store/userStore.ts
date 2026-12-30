@@ -20,6 +20,8 @@ interface UserState {
   resetUser: () => void;
 }
 
+let userSessionVersion = 0;
+
 export const useUserStore = create<UserState>((set, get) => ({
   profiles: [],
   profilesById: {},
@@ -30,6 +32,7 @@ export const useUserStore = create<UserState>((set, get) => ({
   friends: [],
 
   fetchProfile: async (userId, force = false) => {
+    const requestVersion = userSessionVersion;
     if (!userId) return null;
     if (!force && get().profilesById[userId]) {
       return get().profilesById[userId];
@@ -41,6 +44,7 @@ export const useUserStore = create<UserState>((set, get) => ({
 
     try {
       const { profile, viewerRelationStatus } = await profileService.getUserProfile(userId);
+      if (requestVersion !== userSessionVersion) return null;
       set((state) => ({
         profilesById: { ...state.profilesById, [userId]: profile },
         relationStatusById: { ...state.relationStatusById, [userId]: viewerRelationStatus },
@@ -48,6 +52,7 @@ export const useUserStore = create<UserState>((set, get) => ({
       }));
       return profile;
     } catch (err) {
+      if (requestVersion !== userSessionVersion) return null;
       set((state) => ({
         loadingProfileIds: { ...state.loadingProfileIds, [userId]: false },
       }));
@@ -81,7 +86,8 @@ export const useUserStore = create<UserState>((set, get) => ({
       friends: state.friends.map((f) => (f.id === id ? { ...f, status } : f)),
     })),
 
-  resetUser: () =>
+  resetUser: () => {
+    userSessionVersion++;
     set({
       profiles: [],
       profilesById: {},
@@ -90,5 +96,6 @@ export const useUserStore = create<UserState>((set, get) => ({
       badges: [],
       missions: [],
       friends: [],
-    }),
+    });
+  },
 }));

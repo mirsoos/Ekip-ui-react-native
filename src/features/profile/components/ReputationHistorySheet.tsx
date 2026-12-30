@@ -5,7 +5,10 @@ import { GlassCard } from '@/src/components/glass';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { parseGrpcError } from '@/src/services/grpc';
-import { profileService, type ReputationHistoryItem } from '../services/profileService';
+import { queryClient } from '@/src/services/queryClient';
+import { useAuthStore } from '@/src/store/authStore';
+import { profileActivityQueries } from '../services/profileActivityQueries';
+import type { ReputationHistoryItem } from '../services/profileService';
 
 const EVENT_LABELS: Record<number, { fa: string; en: string }> = {
   1: { fa: 'ساخت اکیپ جدید', en: 'Ekip Created' },
@@ -36,6 +39,7 @@ export function ReputationHistorySheet({
 }) {
   const { colors } = useTheme();
   const { isRTL, language } = useI18n();
+  const viewerId = useAuthStore((state) => state.me.id);
 
   const [items, setItems] = useState<ReputationHistoryItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
@@ -53,8 +57,15 @@ export function ReputationHistorySheet({
       }
 
       try {
-        const res = await profileService.getReputationHistory(cursor, 20);
-        setItems((prev) => (cursor ? [...prev, ...res.items] : res.items));
+        if (!viewerId) throw new Error('An authenticated user is required.');
+        const res = await queryClient.fetchQuery(profileActivityQueries.reputationHistory(viewerId, {
+          cursor,
+          pageSize: 20,
+        }));
+        setItems((prev) => {
+          const combined = cursor ? [...prev, ...res.items] : res.items;
+          return [...new Map(combined.map((item) => [item.id, item])).values()];
+        });
         setNextCursor(res.nextCursor);
         setHasMore(res.hasMore);
       } catch (err) {
@@ -64,7 +75,7 @@ export function ReputationHistorySheet({
         setIsLoadingMore(false);
       }
     },
-    [language]
+    [language, viewerId]
   );
 
   useEffect(() => {

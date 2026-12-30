@@ -1,10 +1,13 @@
 // --- START OF FILE EkipDetail.tsx ---
 
 import React, { useState, useMemo, useCallback, useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useFocusEffect } from 'expo-router';
 import {
   View,
   Text,
   ScrollView,
+  TextInput,
   StyleSheet,
   Platform,
   BackHandler,
@@ -13,7 +16,6 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppData } from '@/src/lib/appData';
 import { GlassButton } from '@/src/components/glass';
 import { GlassSheet } from '@/src/components/common';
 import { Icons, type IconName } from '@/src/lib/icons';
@@ -29,13 +31,14 @@ import { useTheme, colors as themeColors, spacing, radii, sharedStyles } from '@
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { useAuthStore } from '@/src/store/authStore';
+import { useEkipMutations } from '../services/ekipMutations';
+import { ekipMembersOptions, ekipQueryKeys, myEkipApplicationsOptions } from '../services/ekipQueries';
+import { queryClient } from '@/src/services/queryClient';
 import { parseGrpcError } from '@/src/services/grpc';
 import {
   EkipApplicationStatus,
   EkipCompositionCode,
   EkipMemberRole,
-  ekipService,
-  type EkipMemberItem,
 } from '../services/ekipService';
 import type { Group, GroupMember } from '@/src/types/database';
 
@@ -69,8 +72,24 @@ export const EkipDetail = React.memo(
     },
     ref
   ) {
-  const { addRequest, updateRequest } = useAppData();
   const me = useAuthStore((s) => s.me);
+  const {
+    applyToEkip: applyApplication,
+    cancelApplication,
+    cancelEkip,
+    leaveEkip,
+    kickEkipMember,
+    isCancelingEkip,
+    isLeavingEkip,
+    isKickingMember,
+  } = useEkipMutations(me.id);
+  const membersQuery = useQuery(ekipMembersOptions(me.id, { ekipId: group.id, pageSize: 50 }));
+  const myApplicationsQuery = useQuery(myEkipApplicationsOptions(me.id, { pageSize: 50 }));
+  useFocusEffect(useCallback(() => {
+    if (!me.id) return;
+    void queryClient.refetchQueries({ queryKey: ekipQueryKeys.members(me.id, { ekipId: group.id, pageSize: 50 }), exact: true, type: 'active' });
+    void queryClient.refetchQueries({ queryKey: ekipQueryKeys.myApplications(me.id, { pageSize: 50 }), exact: true, type: 'active' });
+  }, [group.id, me.id]));
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { t, isRTL, language } = useI18n();
@@ -102,45 +121,17 @@ export const EkipDetail = React.memo(
   const [joinMessage, setJoinMessage] = useState('');
   const [showShare, setShowShare] = useState(false);
   const [showCancel, setShowCancel] = useState(false);
-  const [membersItems, setMembersItems] = useState<EkipMemberItem[]>([]);
-  const [canViewMembers, setCanViewMembers] = useState(true);
-  const [membersCount, setMembersCount] = useState(group.member_count);
-  const [myApplicationId, setMyApplicationId] = useState<string | null>(null);
-  const [myApplicationStatus, setMyApplicationStatus] = useState<number | null>(null);
-
-  useEffect(() => {
-    setMembersCount(group.member_count);
-  }, [group.member_count]);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await ekipService.getEkipMembers({ ekipId: group.id, pageSize: 50 });
-        if (cancelled) return;
-        setMembersItems(res.items);
-        setCanViewMembers(res.canViewMembers);
-        setMembersCount(res.approvedMembersCount);
-      } catch {
-        // Keep the detail-level count when member lookup fails.
-      }
-
-      try {
-        const myApps = await ekipService.getMyEkipApplications({ pageSize: 50 });
-        if (cancelled) return;
-        const mine = myApps.items
-          .filter((item) => item.ekip_id === group.id)
-          .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
-        setMyApplicationId(mine?.id ?? null);
-        setMyApplicationStatus(mine?.status ?? null);
-      } catch {
-        // No application status available yet.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [group.id]);
+  const [showManageMembers, setShowManageMembers] = useState(false);
+  const [ekipAction, setEkipAction] = useState<'cancel' | 'leave' | { type: 'kick'; targetUserId: string; memberName: string } | null>(null);
+  const [ekipActionReason, setEkipActionReason] = useState('');
+  const membersItems = useMemo(() => membersQuery.data?.items ?? [], [membersQuery.data?.items]);
+  const canViewMembers = membersQuery.data?.canViewMembers ?? true;
+  const membersCount = membersQuery.data?.approvedMembersCount ?? group.member_count;
+  const myApplication = useMemo(() => myApplicationsQuery.data?.items
+    .filter((item) => item.ekip_id === group.id)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0], [group.id, myApplicationsQuery.data?.items]);
+  const myApplicationId = myApplication?.id ?? null;
+  const myApplicationStatus = myApplication?.status ?? null;
 
   // پشتیبانی از دکمه Back فیزیکی اندروید
   useEffect(() => {
@@ -157,11 +148,15 @@ export const EkipDetail = React.memo(
         setShowCancel(false);
         return true;
       }
+      if (ekipAction) {
+        setEkipAction(null);
+        return true;
+      }
       onBack();
       return true;
     });
     return () => sub.remove();
-  }, [onBack, showJoinSheet, showShare, showCancel]);
+  }, [onBack, showJoinSheet, showShare, showCancel, ekipAction]);
 
   const CatIcon = (Icons as Record<string, typeof Icons.Sparkles>)[categoryIcons[group.category] ?? 'PartyPopper'] ?? Icons.PartyPopper;
 
@@ -248,24 +243,10 @@ export const EkipDetail = React.memo(
           : group.group_type === 'couple'
           ? EkipCompositionCode.COUPLE
           : EkipCompositionCode.GROUP;
-      const applicationId = await ekipService.applyToEkip({
+      await applyApplication({
         ekipId: group.id,
         joinType,
         introNote,
-      });
-      setMyApplicationId(applicationId);
-      setMyApplicationStatus(
-        group.auto_accept ? EkipApplicationStatus.APPROVED : EkipApplicationStatus.PENDING_HOST_APPROVAL
-      );
-      addRequest({
-        id: applicationId,
-        group_id: group.id,
-        user_id: me.id,
-        status: group.auto_accept ? 'accepted' : 'pending',
-        message: introNote,
-        created_at: new Date().toISOString(),
-        group,
-        profile: me,
       });
       showToast(
         group.auto_accept
@@ -283,7 +264,7 @@ export const EkipDetail = React.memo(
     } finally {
       setIsSubmittingJoin(false);
     }
-  }, [group, joinMessage, me, isRTL, language, addRequest, showToast, isSubmittingJoin]);
+  }, [group, joinMessage, isRTL, language, showToast, isSubmittingJoin, applyApplication]);
 
   const [isCancelling, setIsCancelling] = useState(false);
 
@@ -294,9 +275,7 @@ export const EkipDetail = React.memo(
     }
     setIsCancelling(true);
     try {
-      await ekipService.cancelEkipApplication(myApplicationId);
-      updateRequest(myApplicationId, 'cancelled');
-      setMyApplicationStatus(EkipApplicationStatus.CANCELED);
+      await cancelApplication({ applicationId: myApplicationId, ekipId: group.id });
       showToast(isRTL ? 'درخواست عضویت لغو شد' : 'Join request cancelled');
       setShowCancel(false);
     } catch (err) {
@@ -304,7 +283,40 @@ export const EkipDetail = React.memo(
     } finally {
       setIsCancelling(false);
     }
-  }, [myApplicationId, isCancelling, isRTL, language, showToast, updateRequest]);
+  }, [myApplicationId, isCancelling, isRTL, language, showToast, cancelApplication, group.id]);
+
+  const openEkipAction = useCallback((action: 'cancel' | 'leave' | { type: 'kick'; targetUserId: string; memberName: string }) => {
+    setEkipAction(action);
+    setEkipActionReason('');
+  }, []);
+
+  const handleEkipAction = useCallback(async () => {
+    if (!ekipAction) return;
+    const reason = ekipActionReason.trim();
+    if (ekipAction !== 'leave' && !reason) {
+      showToast(t('ekip.reasonRequired'), 'error');
+      return;
+    }
+    try {
+      if (ekipAction === 'cancel') {
+        await cancelEkip({ ekipId: group.id, cityId: group.city_id ?? undefined, reason });
+        showToast(t('ekip.cancelled'));
+        setEkipAction(null);
+        onBack();
+      } else if (ekipAction === 'leave') {
+        await leaveEkip(group.id);
+        showToast(t('ekip.left'));
+        setEkipAction(null);
+        onBack();
+      } else {
+        await kickEkipMember({ ekipId: group.id, targetUserId: ekipAction.targetUserId, reason });
+        showToast(t('ekip.memberRemoved', { name: ekipAction.memberName }));
+        setEkipAction(null);
+      }
+    } catch (err) {
+      showToast(parseGrpcError(err, language).message, 'error');
+    }
+  }, [ekipAction, ekipActionReason, cancelEkip, group.id, group.city_id, leaveEkip, kickEkipMember, onBack, showToast, t, language]);
 
   const handleOpenHostProfile = useCallback(() => {
     if (group.owner) {
@@ -430,6 +442,8 @@ export const EkipDetail = React.memo(
               memberCount={membersCount}
               maxMembers={group.max_members}
               canViewMembers={canViewMembers}
+              canManageMembers={showManageMembers && group.owner_id === me.id}
+              onKickMember={(targetUserId, memberName) => openEkipAction({ type: 'kick', targetUserId, memberName })}
               onOpenProfile={onOpenProfile}
             />
           </View>
@@ -443,6 +457,9 @@ export const EkipDetail = React.memo(
         onOpenChat={onOpenChat}
         onOpenJoinSheet={() => setShowJoinSheet(true)}
         onCancelRequest={() => setShowCancel(true)}
+        onCancelEkip={() => openEkipAction('cancel')}
+        onLeaveEkip={() => openEkipAction('leave')}
+        onToggleManageMembers={() => setShowManageMembers((value) => !value)}
         myApplicationStatus={myApplicationStatus}
         isMember={isMember}
       />
@@ -493,6 +510,45 @@ export const EkipDetail = React.memo(
           </GlassButton>
           <GlassButton variant="secondary" fullWidth onPress={() => setShowCancel(false)}>
             {isRTL ? 'نگه داشتن درخواست' : 'Keep Active'}
+          </GlassButton>
+        </View>
+      </GlassSheet>
+
+      <GlassSheet
+        open={Boolean(ekipAction)}
+        onClose={() => setEkipAction(null)}
+        title={ekipAction === 'cancel' ? t('ekip.cancelEkip') : ekipAction === 'leave' ? t('common.leave') : t('ekip.kickMember')}
+      >
+        <View style={{ gap: spacing.md, paddingVertical: spacing.sm }}>
+          <Text style={{ fontSize: 14, color: colors.textSecondary, lineHeight: 20, textAlign: isRTL ? 'right' : 'left' }}>
+            {ekipAction === 'cancel'
+              ? t('ekip.cancelEkipConfirm')
+              : ekipAction === 'leave'
+              ? t('ekip.leaveEkipConfirm')
+              : t('ekip.kickMemberConfirm', { name: ekipAction?.type === 'kick' ? ekipAction.memberName : '' })}
+          </Text>
+          {ekipAction && ekipAction !== 'leave' ? (
+            <TextInput
+              value={ekipActionReason}
+              onChangeText={setEkipActionReason}
+              placeholder={t('ekip.actionReason')}
+              placeholderTextColor={colors.textTertiary}
+              multiline
+              maxLength={300}
+              textAlign={isRTL ? 'right' : 'left'}
+              style={{ minHeight: 82, borderWidth: 1, borderColor: colors.glassBorderStrong, borderRadius: radii.md, padding: spacing.md, color: colors.textPrimary, backgroundColor: colors.glassInputBg }}
+            />
+          ) : null}
+          <GlassButton
+            variant="danger"
+            fullWidth
+            onPress={handleEkipAction}
+            disabled={isCancelingEkip || isLeavingEkip || isKickingMember}
+          >
+            {ekipAction === 'cancel' ? t('ekip.cancelEkip') : ekipAction === 'leave' ? t('common.leave') : t('ekip.kickMember')}
+          </GlassButton>
+          <GlassButton variant="secondary" fullWidth onPress={() => setEkipAction(null)}>
+            {t('common.cancel')}
           </GlassButton>
         </View>
       </GlassSheet>

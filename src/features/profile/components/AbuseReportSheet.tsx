@@ -6,8 +6,9 @@ import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { parseGrpcError } from '@/src/services/grpc';
+import { useAuthStore } from '@/src/store/authStore';
+import { useProfileActivityMutations } from '../services/profileActivityQueries';
 import {
-  profileService,
   ReportReasonCategory,
   ReportTargetType,
   type ReportReasonCategoryValue,
@@ -35,6 +36,8 @@ export function AbuseReportSheet({
   const { colors } = useTheme();
   const { isRTL, language } = useI18n();
   const { showToast } = useToast();
+  const viewerId = useAuthStore((state) => state.me.id);
+  const { submitAbuseReport } = useProfileActivityMutations(viewerId);
 
   const [reason, setReason] = useState<ReportReasonCategoryValue>(ReportReasonCategory.HARASSMENT);
   const [description, setDescription] = useState('');
@@ -44,7 +47,7 @@ export function AbuseReportSheet({
     if (!targetUserId || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      await profileService.submitAbuseReport({
+      await submitAbuseReport.mutateAsync({
         targetId: targetUserId,
         targetType: ReportTargetType.USER_PROFILE,
         reason,
