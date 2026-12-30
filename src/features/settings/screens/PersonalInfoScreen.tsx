@@ -11,7 +11,10 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
+  Modal,
+  type ViewStyle,
 } from 'react-native';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isValidAdultBirthDate } from '@/src/features/auth/services/birthDate';
 import { useAuthStore } from '@/src/store/authStore';
@@ -21,7 +24,9 @@ import { useMyProfileQuery } from '@/src/features/auth/services/userQueries';
 import { useUserMutations } from '@/src/features/auth/services/userMutations';
 import type { ProfileDetailsPayload } from '@/src/features/profile/services/profileService';
 import { ProfileMediaEditor, saveProfileMedia, type MediaEdits } from '../components/ProfileMediaEditor';
-import { GlassButton, GlassInput } from '@/src/components/glass';
+import { WebDateInput } from '../components/WebDateInput';
+import { GlassButton, GlassCard, GlassInput } from '@/src/components/glass';
+import { Icon } from '@/src/lib/icons';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { allInterests } from '@/src/lib/demoData';
 import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
@@ -35,19 +40,21 @@ import type { Gender } from '@/src/types/database';
 
 export function PersonalInfoScreenComponent({
   onBack,
+  onSaveStateChange,
 }: {
   onBack: () => void;
   onOpenVerification?: () => void;
+  onSaveStateChange?: (handler: () => void, isSaving: boolean) => void;
 }) {
   const insets = useSafeAreaInsets();
   const me = useAuthStore(s => s.me);
   const updateMe = useAuthStore(s => s.updateMe);
   const sessionId = sessionStorage.getCachedSession()?.userId === me.id ? sessionStorage.getCachedSession()?.sessionId ?? '' : '';
-  const myProfileQuery = useMyProfileQuery(me.id, sessionId);
+  const myProfileQuery = useMyProfileQuery(me.id || 'unavailable', sessionId);
   const userMutations = useUserMutations(me.id, sessionId);
   const savedProfile = useRef(me);
   const initial = savedProfile.current;
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { isRTL, language, t } = useI18n();
   const { showToast } = useToast();
 
@@ -62,6 +69,8 @@ export function PersonalInfoScreenComponent({
   const [showCityPicker, setShowCityPicker] = useState(false);
   const [bio, setBio] = useState(me.bio ?? '');
   const [birth, setBirth] = useState(me.birth_date ?? '');
+  const [birthDraft, setBirthDraft] = useState<Date | null>(null);
+  const [showBirthPicker, setShowBirthPicker] = useState(false);
   const [gender, setGender] = useState<Gender | null>(me.gender);
   const [media, setMedia] = useState<MediaEdits>({});
   const [interests, setInterests] = useState<string[]>(me.interests ?? []);
@@ -69,6 +78,13 @@ export function PersonalInfoScreenComponent({
   const [mood, setMood] = useState(me.mood ?? '');
   const [links, setLinks] = useState(() => Object.entries(me.social_links ?? {}).map(([platform, url]) => ({ platform, url })));
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const birthBounds = useMemo(() => {
+    const now = new Date();
+    return {
+      minimum: new Date(now.getFullYear() - 120, now.getMonth(), now.getDate()),
+      maximum: new Date(now.getFullYear() - 18, now.getMonth(), now.getDate()),
+    };
+  }, []);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -86,6 +102,27 @@ export function PersonalInfoScreenComponent({
       prev.includes(tag) ? prev.filter((item) => item !== tag) : prev.length >= 20 ? prev : [...prev, tag]
     );
   }, []);
+
+  const openBirthPicker = () => {
+    Keyboard.dismiss();
+    const currentDate = parseIsoDate(birth) ?? birthBounds.maximum;
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({
+        value: currentDate,
+        mode: 'date',
+        minimumDate: birthBounds.minimum,
+        maximumDate: birthBounds.maximum,
+        positiveButton: { label: t('edit.dateConfirm') },
+        negativeButton: { label: t('common.cancel') },
+        onValueChange: (_event, selectedDate) => {
+          if (selectedDate) setBirth(formatIsoDate(selectedDate));
+        },
+      });
+      return;
+    }
+    setBirthDraft(currentDate);
+    setShowBirthPicker(true);
+  };
 
   const handleSave = async () => {
     Keyboard.dismiss();
@@ -168,6 +205,15 @@ export function PersonalInfoScreenComponent({
     }
   };
 
+  const saveHandlerRef = useRef(handleSave);
+  useEffect(() => {
+    saveHandlerRef.current = handleSave;
+  });
+  useEffect(() => {
+    if (!onSaveStateChange) return;
+    onSaveStateChange(() => { void saveHandlerRef.current(); }, isSaving);
+  }, [isSaving, onSaveStateChange]);
+
   const genderOptions = useMemo(
     () => [
       { label: isRTL ? 'آقا' : 'Male', value: 'male' },
@@ -200,134 +246,126 @@ export function PersonalInfoScreenComponent({
       >
         <ProfileMediaEditor avatar={me.avatar_url} banner={me.banner_url} edits={media} onChange={setMedia} />
 
-        {/* Inputs */}
-        <View style={{ gap: spacing.md, marginTop: spacing.md }}>
-          <View style={{ flexDirection: rowDir, gap: spacing.md }}>
-            <View style={{ flex: 1 }}>
-              <GlassInput
-                placeholder={isRTL ? 'نام' : 'First Name'}
-                value={firstName}
-                onChangeText={setFirstName}
-              />
+        <View style={{ gap: spacing.md, marginTop: spacing.lg }}>
+          <FormSection title={t('edit.sectionIdentity')} colors={colors} textAlign={textAlign}>
+            <View style={{ flexDirection: rowDir, gap: spacing.md }}>
+              <FormField label={t('auth.firstName')} colors={colors} textAlign={textAlign} style={{ flex: 1 }}>
+                <GlassInput placeholder={t('auth.firstName')} value={firstName} onChangeText={setFirstName} />
+              </FormField>
+              <FormField label={t('auth.lastName')} colors={colors} textAlign={textAlign} style={{ flex: 1 }}>
+                <GlassInput placeholder={t('auth.lastName')} value={lastName} onChangeText={setLastName} />
+              </FormField>
             </View>
-            <View style={{ flex: 1 }}>
-              <GlassInput
-                placeholder={isRTL ? 'نام خانوادگی' : 'Last Name'}
-                value={lastName}
-                onChangeText={setLastName}
-              />
+            <FormField label={t('auth.username')} hint={t('edit.usernameHint')} colors={colors} textAlign={textAlign}>
+              <GlassInput icon="User" placeholder={t('auth.username')} value={username} onChangeText={setUsername} autoCapitalize="none" />
+            </FormField>
+            <View style={{ flexDirection: rowDir, gap: spacing.md }}>
+              <FormField label={t('edit.city')} colors={colors} textAlign={textAlign} style={{ flex: 1.4 }}>
+                <GlassInput icon="MapPin" trailingIcon="ChevronDown" placeholder={t('edit.city')} value={city} editable={false} onPress={() => setShowCityPicker(true)} />
+              </FormField>
+              <FormField label={t('edit.birthLabel')} colors={colors} textAlign={textAlign} style={{ flex: 1 }}>
+                {Platform.OS === 'web' ? (
+                  <WebDateInput
+                    value={birth}
+                    onChangeText={setBirth}
+                    label={t('edit.birthLabel')}
+                    minimumDate={formatIsoDate(birthBounds.minimum)}
+                    maximumDate={formatIsoDate(birthBounds.maximum)}
+                  />
+                ) : (
+                  <GlassInput
+                    icon="Calendar"
+                    placeholder="YYYY-MM-DD"
+                    value={birth}
+                    editable={false}
+                    onPress={openBirthPicker}
+                  />
+                )}
+              </FormField>
             </View>
-          </View>
+            <FormField label={t('edit.gender')} colors={colors} textAlign={textAlign}>
+              <TactileSegmented options={genderOptions} value={gender ?? ''} onChange={(v) => setGender(v as Gender)} />
+            </FormField>
+          </FormSection>
 
-          <GlassInput
-            icon="User"
-            placeholder={isRTL ? 'نام کاربری (شناسه)' : 'Callsign (username)'}
-            value={username}
-            onChangeText={setUsername}
-          />
-
-          <GlassInput
-            icon="Briefcase"
-            placeholder={isRTL ? 'سمت / مهارت اصلی' : 'Tactical Role / Rank'}
-            value={job}
-            onChangeText={setJob}
-          />
-
-          <View style={{ flexDirection: rowDir, gap: spacing.md }}>
-            <View style={{ flex: 2 }}>
-              <GlassInput
-                icon="MapPin"
-                placeholder={isRTL ? 'شهر / منطقه' : 'Sector HQ / City'}
-                value={city}
-                editable={false}
-                onPress={() => setShowCityPicker(true)}
-              />
+          <FormSection title={t('edit.sectionProfile')} colors={colors} textAlign={textAlign}>
+            <FormField label={t('edit.job')} colors={colors} textAlign={textAlign}>
+              <GlassInput icon="Briefcase" placeholder={t('edit.job')} value={job} onChangeText={setJob} />
+            </FormField>
+            <FormField label={t('edit.bio')} colors={colors} textAlign={textAlign}>
+              <GlassInput placeholder={t('edit.bio')} value={bio} onChangeText={setBio} multiline numberOfLines={4} />
+            </FormField>
+            <View style={{ flexDirection: rowDir, gap: spacing.md }}>
+              <FormField label={t('edit.personality')} colors={colors} textAlign={textAlign} style={{ flex: 1 }}>
+                <GlassInput value={mbti} onChangeText={setMbti} placeholder="INTJ" autoCapitalize="characters" />
+              </FormField>
+              <FormField label={t('edit.mood')} colors={colors} textAlign={textAlign} style={{ flex: 1 }}>
+                <GlassInput value={mood} onChangeText={setMood} placeholder="🙂" />
+              </FormField>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign }]}>{t('edit.birth')}</Text>
-              <GlassInput
-                icon="Calendar"
-                placeholder={t('edit.birth')}
-                value={birth}
-                onChangeText={setBirth}
-              />
-            </View>
-          </View>
+          </FormSection>
 
-          <GlassInput
-            placeholder={
-              isRTL ? 'بیوگرافی و معرفی کوتاه...' : 'Operational Bio & Clearance Summary...'
-            }
-            value={bio}
-            onChangeText={setBio}
-            multiline
-            numberOfLines={3}
-          />
+          <FormSection title={t('edit.sectionSocial')} subtitle={t('edit.linksHint')} colors={colors} textAlign={textAlign}>
+            {links.map((link, index) => (
+              <GlassCard key={index} variant="thin" style={styles.linkCard}>
+                <View style={[styles.linkHeading, { flexDirection: rowDir }]}>
+                  <Text style={[styles.linkTitle, { color: colors.textPrimary, textAlign }]}>
+                    {link.platform.trim() || `${t('edit.platform')} ${index + 1}`}
+                  </Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={t('edit.remove')}
+                    activeOpacity={0.75}
+                    onPress={() => setLinks(prev => prev.filter((_, i) => i !== index))}
+                    style={[styles.removeLinkButton, { borderColor: colors.glassBorder, backgroundColor: colors.glassThinBg }]}
+                  >
+                    <Icon name="Trash" size={16} color={colors.danger} />
+                  </TouchableOpacity>
+                </View>
+                <FormField label={t('edit.platform')} colors={colors} textAlign={textAlign}>
+                  <GlassInput value={link.platform} placeholder={t('edit.platform')}
+                    onChangeText={platform => setLinks(prev => prev.map((v, i) => i === index ? { ...v, platform } : v))} />
+                </FormField>
+                <FormField label={t('edit.url')} colors={colors} textAlign={textAlign}>
+                  <GlassInput value={link.url} placeholder="https://…" autoCapitalize="none"
+                    onChangeText={url => setLinks(prev => prev.map((v, i) => i === index ? { ...v, url } : v))} />
+                </FormField>
+              </GlassCard>
+            ))}
+            {links.length < 10 && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                activeOpacity={0.75}
+                onPress={() => setLinks(prev => [...prev, { platform: '', url: '' }])}
+                style={[styles.addLinkButton, { flexDirection: rowDir, borderColor: colors.glassBorderStrong, backgroundColor: colors.glassThinBg }]}
+              >
+                <Icon name="Plus" size={17} color={colors.brandPink} />
+                <Text style={[styles.addLinkText, { color: colors.textPrimary }]}>{t('edit.add')}</Text>
+              </TouchableOpacity>
+            )}
+          </FormSection>
 
-          <View style={{ marginTop: spacing.xs }}>
-            <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign }]}>
-              {isRTL ? 'جنسیت' : 'Gender'}
-            </Text>
-            <TactileSegmented
-              options={genderOptions}
-              value={gender ?? ''}
-              onChange={(v) => setGender(v as Gender)}
-            />
-          </View>
-
-          {cityId && <GlassButton onPress={() => { setCityId(null); setCity(''); }}>{t('edit.clearCity')}</GlassButton>}
-          <GlassInput value={mbti} onChangeText={setMbti} placeholder={t('edit.personality')} />
-          <GlassInput value={mood} onChangeText={setMood} placeholder={t('edit.mood')} />
-          {links.map((link, index) => (
-            <View key={index} style={{ gap: spacing.sm }}>
-              <GlassInput value={link.platform} placeholder={t('edit.platform')}
-                onChangeText={platform => setLinks(prev => prev.map((v, i) => i === index ? { ...v, platform } : v))} />
-              <GlassInput value={link.url} placeholder={t('edit.url')} autoCapitalize="none"
-                onChangeText={url => setLinks(prev => prev.map((v, i) => i === index ? { ...v, url } : v))} />
-              <GlassButton onPress={() => setLinks(prev => prev.filter((_, i) => i !== index))}>{t('edit.remove')}</GlassButton>
-            </View>
-          ))}
-          {links.length < 10 && <GlassButton onPress={() => setLinks(prev => [...prev, { platform: '', url: '' }])}>{t('edit.add')}</GlassButton>}
-          {/* Interests */}
-          <View style={{ marginTop: spacing.sm }}>
-            <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign }]}>
-              {isRTL ? 'مهارت‌ها و حوزه‌های فعالیت' : 'Operational Disciplines & Skills'}
-            </Text>
+          <FormSection title={t('edit.sectionInterests')} colors={colors} textAlign={textAlign}>
             <View style={[styles.chipsWrap, { flexDirection: rowDir }]}>
               {allInterests.map((interest) => {
                 const active = interests.includes(interest);
                 return (
-                  <TouchableOpacity
-                    key={interest}
-                    activeOpacity={0.8}
-                    onPress={() => toggleInterest(interest)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? colors.brandPink : colors.glassThinBg,
-                        borderColor: active ? colors.brandPink : colors.glassBorder,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        { color: active ? colors.white : colors.textSecondary },
-                      ]}
-                    >
-                      {interest}
-                    </Text>
+                  <TouchableOpacity key={interest} activeOpacity={0.8} onPress={() => toggleInterest(interest)}
+                    style={[styles.chip, { backgroundColor: active ? colors.brandPink : colors.glassThinBg, borderColor: active ? colors.brandPink : colors.glassBorder }]}>
+                    <Text style={[styles.chipText, { color: active ? colors.white : colors.textSecondary }]}>{interest}</Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
-          </View>
+          </FormSection>
 
-          <View style={{ marginTop: spacing.xl }}>
-            <GlassButton size="lg" fullWidth disabled={isSaving} onPress={handleSave}>
-              {isRTL ? 'ذخیره تغییرات' : 'Save Dossier Changes'}
-            </GlassButton>
-          </View>
+          {!onSaveStateChange && (
+            <View style={{ marginTop: spacing.xs }}>
+              <GlassButton size="lg" fullWidth disabled={isSaving} onPress={handleSave}>
+                {t('edit.save')}
+              </GlassButton>
+            </View>
+          )}
         </View>
       </ScrollView>
       <CityPickerSheet
@@ -340,11 +378,114 @@ export function PersonalInfoScreenComponent({
         }}
         onClose={() => setShowCityPicker(false)}
       />
+      {Platform.OS === 'ios' && (
+        <Modal
+          visible={showBirthPicker}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowBirthPicker(false)}
+        >
+          <View style={[styles.birthModalOverlay, { backgroundColor: colors.overlay }]}>
+            <GlassCard style={styles.birthModalCard}>
+              <Text style={[styles.birthModalTitle, { color: colors.textPrimary, textAlign }]}>
+                {t('edit.datePickerTitle')}
+              </Text>
+              {birthDraft && (
+                <DateTimePicker
+                  value={birthDraft}
+                  mode="date"
+                  display="spinner"
+                  minimumDate={birthBounds.minimum}
+                  maximumDate={birthBounds.maximum}
+                  locale={isRTL ? 'fa-IR' : 'en-US'}
+                  themeVariant={isDark ? 'dark' : 'light'}
+                  accentColor={colors.brandPink}
+                  onValueChange={(_event, selectedDate) => {
+                    if (selectedDate) setBirthDraft(selectedDate);
+                  }}
+                />
+              )}
+              <View style={[styles.birthModalActions, { flexDirection: rowDir }]}>
+                <GlassButton
+                  variant="secondary"
+                  style={styles.birthModalAction}
+                  onPress={() => setShowBirthPicker(false)}
+                >
+                  {t('common.cancel')}
+                </GlassButton>
+                <GlassButton
+                  style={styles.birthModalAction}
+                  onPress={() => {
+                    if (birthDraft) setBirth(formatIsoDate(birthDraft));
+                    setShowBirthPicker(false);
+                  }}
+                >
+                  {t('edit.dateConfirm')}
+                </GlassButton>
+              </View>
+            </GlassCard>
+          </View>
+        </Modal>
+      )}
     </KeyboardAvoidingView>
   );
 }
 
 export const PersonalInfoScreen = React.memo(PersonalInfoScreenComponent);
+
+function FormSection({ title, subtitle, colors, textAlign, children }: {
+  title: string;
+  subtitle?: string;
+  colors: ReturnType<typeof useTheme>['colors'];
+  textAlign: 'left' | 'right';
+  children: React.ReactNode;
+}) {
+  return (
+    <GlassCard style={styles.sectionCard}>
+      <View style={styles.sectionHeading}>
+        <Text style={[styles.sectionTitle, { color: colors.textPrimary, textAlign }]}>{title}</Text>
+        {subtitle ? <Text style={[styles.sectionSubtitle, { color: colors.textSecondary, textAlign }]}>{subtitle}</Text> : null}
+      </View>
+      <View style={styles.sectionFields}>{children}</View>
+    </GlassCard>
+  );
+}
+
+function FormField({ label, hint, colors, textAlign, style, children }: {
+  label: string;
+  hint?: string;
+  colors: ReturnType<typeof useTheme>['colors'];
+  textAlign: 'left' | 'right';
+  style?: ViewStyle;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={[styles.formField, style]}>
+      <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign }]}>{label}</Text>
+      {children}
+      {hint ? <Text style={[styles.fieldHint, { color: colors.textTertiary, textAlign }]}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+function parseIsoDate(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const parsed = new Date(year, month, day);
+  return parsed.getFullYear() === year && parsed.getMonth() === month && parsed.getDate() === day
+    ? parsed
+    : null;
+}
+
+function formatIsoDate(value: Date): string {
+  const year = String(value.getFullYear()).padStart(4, '0');
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 const styles = StyleSheet.create({
   container: {
@@ -357,7 +498,87 @@ const styles = StyleSheet.create({
   fieldLabel: {
     fontSize: 13,
     fontWeight: '600',
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  sectionCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  sectionHeading: {
+    gap: spacing.xxs,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  sectionSubtitle: {
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  sectionFields: {
+    gap: spacing.md,
+  },
+  formField: {
+    gap: spacing.xs,
+  },
+  fieldHint: {
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  linkCard: {
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  linkHeading: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  linkTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  removeLinkButton: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  addLinkButton: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1,
+  },
+  addLinkText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  birthModalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    paddingHorizontal: spacing.screenPadding,
+    paddingBottom: spacing.xl,
+  },
+  birthModalCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  birthModalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  birthModalActions: {
+    gap: spacing.sm,
+  },
+  birthModalAction: {
+    flex: 1,
   },
   avatarChoice: {
     width: 60,

@@ -1,16 +1,16 @@
 import React from 'react';
-import { useRouter } from 'expo-router';
 import { SecurityScreen, SettingsHeader } from '@/src/features/settings';
 import { ScreenLayout } from '@/src/components/common/ScreenLayout';
 import { useI18n } from '@/src/lib/i18n';
+import { useRouteBack } from '@/src/lib/useRouteBack';
 
 export default function SecurityRoute() {
-  const router = useRouter();
+  const goBack = useRouteBack();
   const { t } = useI18n();
 
   return (
-    <ScreenLayout header={<SettingsHeader onBack={() => router.back()} title={t('settings.headerSecurity')} />}>
-      <SecurityScreen onBack={() => router.back()} />
+    <ScreenLayout header={<SettingsHeader onBack={goBack} title={t('settings.headerSecurity')} />}>
+      <SecurityScreen onBack={goBack} />
     </ScreenLayout>
   );
 }

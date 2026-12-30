@@ -16,6 +16,7 @@ export interface GlassInputProps {
   onChangeText?: (v: string) => void;
   placeholder?: string;
   icon?: IconName;
+  trailingIcon?: IconName;
   secure?: boolean;
   multiline?: boolean;
   numberOfLines?: number;
@@ -35,6 +36,7 @@ export function GlassInputComponent({
   onChangeText,
   placeholder,
   icon,
+  trailingIcon,
   secure,
   multiline,
   numberOfLines = 3,
@@ -121,6 +123,14 @@ export function GlassInputComponent({
         editable={editable}
         style={inputTextStyle}
       />
+      {trailingIcon && (
+        <Icon
+          name={trailingIcon}
+          size={17}
+          color={colors.textTertiary}
+          style={{ marginLeft: isRTL ? 0 : 10, marginRight: isRTL ? 10 : 0 }}
+        />
+      )}
     </TouchableOpacity>
   );
 }

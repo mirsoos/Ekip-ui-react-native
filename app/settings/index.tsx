@@ -5,9 +5,11 @@ import { ScreenLayout } from '@/src/components/common/ScreenLayout';
 import { useI18n } from '@/src/lib/i18n';
 import { useAuthStore } from '@/src/store/authStore';
 import { useNotificationStore } from '@/src/store/notificationStore';
+import { useRouteBack } from '@/src/lib/useRouteBack';
 
 export default function SettingsIndexRoute() {
   const router = useRouter();
+  const goBack = useRouteBack();
   const { t } = useI18n();
   const logout = useAuthStore((s) => s.logout);
   const openNotifications = useNotificationStore((s) => s.openSheet);
@@ -18,9 +20,9 @@ export default function SettingsIndexRoute() {
   }, [logout, router]);
 
   return (
-    <ScreenLayout header={<SettingsHeader onBack={() => router.back()} title={t('settings.headerSettings')} />}>
+    <ScreenLayout header={<SettingsHeader onBack={goBack} title={t('settings.headerSettings')} />}>
       <SettingsScreen
-        onBack={() => router.back()}
+        onBack={goBack}
         onOpenPlans={() => router.push('/settings/plans')}
         onOpenPersonalInfo={() => router.push('/settings/personal-info')}
         onOpenVerification={() => router.push('/settings/verification')}
