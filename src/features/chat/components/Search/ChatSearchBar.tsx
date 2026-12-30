@@ -42,8 +42,24 @@ export const ChatSearchBar = React.memo(function ChatSearchBar({
   onClose,
   topInset = 0,
 }: ChatSearchBarProps) {
-  const { colors, isDark } = useTheme();
-  const { isRTL } = useI18n();
+  const { colors } = useTheme();
+  const { isRTL, t } = useI18n();
+  const [draft, setDraft] = useState(query);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => {
+      clearTimeout(pending.current);
+      cancelAnimationFrame(frame);
+    };
+  },[visible]);
+  const change = (value:string) => {
+    setDraft(value);
+    clearTimeout(pending.current);
+    if (!value.trim()) onChangeQuery('');
+    else pending.current = setTimeout(() => onChangeQuery(value), 140);
+  };
 
   const inputRef = useRef<any>(null);
   const translateY = useSharedValue(-20);
@@ -64,6 +80,7 @@ export const ChatSearchBar = React.memo(function ChatSearchBar({
       opacity.value = withTiming(0, { duration: 160, easing: EASING_STANDARD });
       scale.value = withTiming(0.97, { duration: 180, easing: EASING_STANDARD });
       inputRef.current?.blur();
+      setDraft('');
       const timer = setTimeout(() => {
         setIsRendered(false);
       }, 190);
@@ -93,6 +110,8 @@ export const ChatSearchBar = React.memo(function ChatSearchBar({
   });
 
   const handleClear = useCallback(() => {
+    clearTimeout(pending.current);
+    setDraft('');
     onChangeQuery('');
     inputRef.current?.focus();
   }, [onChangeQuery]);
@@ -109,11 +128,11 @@ export const ChatSearchBar = React.memo(function ChatSearchBar({
 
   if (!isRendered && !visible) return null;
 
-  const matchLabel =
+  const matchLabel = draft !== query ? '' :
     totalMatches > 0
-      ? `${currentIndex >= 0 ? currentIndex + 1 : 0} of ${totalMatches}`
+      ? `${currentIndex >= 0 ? currentIndex + 1 : 0} / ${totalMatches}`
       : query.trim()
-      ? '0 of 0'
+      ? '0 / 0'
       : '';
 
   return (
@@ -130,7 +149,7 @@ export const ChatSearchBar = React.memo(function ChatSearchBar({
           styles.capsule,
           {
             flexDirection: isRTL ? 'row-reverse' : 'row',
-            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.94)',
+            backgroundColor: colors.glassThickBg,
             borderColor: colors.glassBorderStrong,
           },
         ]}
@@ -139,9 +158,9 @@ export const ChatSearchBar = React.memo(function ChatSearchBar({
 
         <TextInput
           ref={inputRef}
-          value={query}
-          onChangeText={onChangeQuery}
-          placeholder={isRTL ? 'جستجو در گفتگو...' : 'Search in conversation...'}
+          value={draft}
+          onChangeText={change}
+          placeholder={t('chat.find')}
           placeholderTextColor={colors.textTertiary}
           style={[
             styles.input,
@@ -162,14 +181,14 @@ export const ChatSearchBar = React.memo(function ChatSearchBar({
         )}
 
         {/* Clear query button */}
-        {!!query && (
+        {!!draft && (
           <TouchableOpacity onPress={handleClear} style={styles.clearBtn} activeOpacity={0.7}>
             <X size={13} color="#94a3b8" />
           </TouchableOpacity>
         )}
 
         {/* Up / Down match navigation arrows */}
-        {totalMatches > 0 && (
+        {draft === query && totalMatches > 0 && (
           <View style={[styles.navArrowsRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
             <TouchableOpacity
               onPress={() => handleNavigate('prev')}
@@ -190,7 +209,7 @@ export const ChatSearchBar = React.memo(function ChatSearchBar({
 
         {/* Close Search bar */}
         <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
-          <Text style={styles.cancelText}>{isRTL ? 'انصراف' : 'Cancel'}</Text>
+          <Text style={styles.cancelText}>{t('common.cancel')}</Text>
         </TouchableOpacity>
       </View>
     </Animated.View>

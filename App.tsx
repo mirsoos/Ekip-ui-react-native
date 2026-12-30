@@ -49,7 +49,6 @@ import { PersonalInfoScreen } from './src/features/settings/screens/PersonalInfo
 import { VerificationScreen } from './src/features/settings/screens/VerificationScreen';
 import { PrivacyScreen } from './src/features/settings/screens/PrivacyScreen';
 import { SecurityScreen } from './src/features/settings/screens/SecurityScreen';
-import { LocationScreen } from './src/features/settings/screens/LocationScreen';
 import { ChatThemeScreen } from './src/features/settings/screens/ChatThemeScreen';
 import { Loading } from './src/features/auth/screens/Loading';
 
@@ -77,7 +76,6 @@ export type Screen =
   | { name: 'verification' }
   | { name: 'privacy' }
   | { name: 'security' }
-  | { name: 'location' }
   | { name: 'chatTheme' };
 
 const AppChrome = React.memo(function AppChrome({
@@ -491,10 +489,6 @@ function MainContent() {
     push({ name: 'security' });
   }, [push]);
 
-  const handleOpenLocation = React.useCallback(() => {
-    push({ name: 'location' });
-  }, [push]);
-
   const handleOpenChatTheme = React.useCallback(() => {
     push({ name: 'chatTheme' });
   }, [push]);
@@ -802,7 +796,6 @@ function MainContent() {
                         onOpenPrivacy={handleOpenPrivacy}
                         onOpenSecurity={handleOpenSecurity}
                         onOpenNotifications={handleOpenNotificationsScreen}
-                        onOpenLocation={handleOpenLocation}
                         onOpenChatTheme={handleOpenChatTheme}
                         onOpenOnboarding={() => push({ name: 'onboarding' })}
                         onSignOut={handleSignOut}
@@ -818,7 +811,6 @@ function MainContent() {
                     {screen.name === 'verification' && <VerificationScreen onBack={pop} />}
                     {screen.name === 'privacy' && <PrivacyScreen onBack={pop} />}
                     {screen.name === 'security' && <SecurityScreen onBack={pop} />}
-                    {screen.name === 'location' && <LocationScreen onBack={pop} />}
                     {screen.name === 'chatTheme' && <ChatThemeScreen onBack={pop} />}
                   </View>
                 )}
@@ -922,7 +914,6 @@ function MainContent() {
         {screen.name === 'verification' && <SettingsHeader onBack={pop} title={t('settings.headerVerification')} />}
         {screen.name === 'privacy' && <SettingsHeader onBack={pop} title={t('settings.headerPrivacy')} />}
         {screen.name === 'security' && <SettingsHeader onBack={pop} title={t('settings.headerSecurity')} />}
-        {screen.name === 'location' && <SettingsHeader onBack={pop} title={t('settings.headerLocation')} />}
         {screen.name === 'chatTheme' && <SettingsHeader onBack={pop} title={t('settings.headerChatTheme')} />}
         {screen.name === 'notifications' && <SettingsHeader onBack={pop} title={t('settings.headerNotifications')} />}
         {screen.name === 'group' && (

@@ -58,7 +58,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
   const insets = useSafeAreaInsets();
   const { me, updateMe, addNotification } = useAppData();
   const { colors } = useTheme();
-  const { isRTL, language } = useI18n();
+  const { isRTL, language, t } = useI18n();
   const { showToast } = useToast();
   const myUserId = useAuthStore((s) => s.me.id);
   const sessionId = sessionStorage.getCachedSession()?.userId === myUserId ? sessionStorage.getCachedSession()?.sessionId ?? '' : '';
@@ -76,7 +76,6 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
   const isIdentityVerified = identityVerifiedOverride ?? accountOverview?.isNationalIdVerified ?? Boolean(me.is_identity_verified);
   const faceAttemptStatus = faceAttemptStatusOverride ?? faceStatus?.latestAttempt?.status ?? null;
   const faceFailureReason = faceStatus?.latestAttempt?.failureReason ?? null;
-  const faceScore = faceStatus?.latestAttempt?.similarityScore ?? null;
   const [isFaceBusy, setIsFaceBusy] = useState(false);
 
   const [showDocModal, setShowDocModal] = useState(false);
@@ -137,24 +136,12 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
     setIdentityVerifiedOverride(newStatus);
     updateMe({ is_verified: newStatus, is_identity_verified: newStatus });
     showToast(
-      newStatus
-        ? isRTL
-          ? 'نشان تایید هویت فعال شد'
-          : 'Verified badge activated'
-        : isRTL
-        ? 'نشان تایید هویت غیرفعال شد'
-        : 'Verified badge deactivated'
+      t(newStatus ? 'verification.enabledToast' : 'verification.disabledToast')
     );
     addNotification({
       type: 'system',
-      title: isRTL ? 'وضعیت تایید هویت' : 'Verification Status Changed',
-      body: newStatus
-        ? isRTL
-          ? 'پروفایل شما با موفقیت تایید هویت شد.'
-          : 'Your profile is now verified.'
-        : isRTL
-        ? 'نشان تایید هویت از حساب شما حذف شد.'
-        : 'Your verified status was removed.',
+      title: t('verification.statusChanged'),
+      body: t(newStatus ? 'verification.profileVerified' : 'verification.profileUnverified'),
       icon: 'Shield',
     });
   };
@@ -212,23 +199,15 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
         setFaceScanStep('success');
         setVerifiedOverride(true);
         updateMe({ is_verified: true });
-        showToast(isRTL ? 'احراز چهره تایید شد!' : 'Face verification approved!');
+        showToast(t('verification.faceApprovedToast'));
       } else if (submit.status === FACE_STATUS.PENDING) {
         setFaceScanStep('success');
-        showToast(
-          isRTL
-            ? 'سلفی ارسال شد؛ نتیجه پس از بررسی اعلام می‌شود'
-            : 'Selfie submitted; you will be notified with the result',
-          'info'
-        );
+        showToast(t('verification.selfieQueuedToast'), 'info');
         void refreshFaceStatus();
       } else {
         setFaceScanStep('idle');
         setShowFaceModal(false);
-        showToast(
-          isRTL ? 'احراز چهره تایید نشد' : 'Face verification was not approved',
-          'error'
-        );
+        showToast(t('verification.faceRejectedToast'), 'error');
         void refreshFaceStatus();
       }
     } catch (err) {
@@ -242,42 +221,30 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
 
   const handleScanDocument = () => {
     setDocScanning(true);
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       setDocScanning(false);
       setShowDocModal(false);
       setIdentityVerifiedOverride(true);
       setVerifiedOverride(true);
       updateMe({ is_verified: true, is_identity_verified: true });
-      showToast(
-        isRTL
-          ? 'مدرک هویتی با موفقیت اسکن و رمزنگاری شد!'
-          : 'ID document successfully scanned and encrypted!'
-      );
+      showToast(t('verification.documentSubmittedToast'));
       addNotification({
         type: 'system',
-        title: isRTL ? 'مدرک تایید شد' : 'Document Approved',
-        body: isRTL
-          ? 'مدرک شناسایی با موفقیت احراز گردید.'
-          : `${
-              selectedDocType === 'driver_license'
-                ? "Driver's License"
-                : selectedDocType === 'passport'
-                ? 'Passport'
-                : 'National ID'
-            } verified.`,
+        title: t('verification.documentApprovedTitle'),
+        body: t('verification.documentApprovedBody'),
         icon: 'BadgeCheck',
       });
     }, 2000);
-    timersRef.current.push(t);
+    timersRef.current.push(timer);
   };
 
   const docOptions = useMemo(
     () => [
-      { label: isRTL ? 'کارت ملی' : 'National ID', value: 'national_id', icon: 'UserCheck' as const },
-      { label: isRTL ? 'گذرنامه' : 'Passport', value: 'passport', icon: 'Globe' as const },
-      { label: isRTL ? 'گواهینامه' : "Driver's License", value: 'driver_license', icon: 'Award' as const },
+      { label: t('verification.nationalId'), value: 'national_id', icon: 'UserCheck' as const },
+      { label: t('verification.passport'), value: 'passport', icon: 'Globe' as const },
+      { label: t('verification.driversLicense'), value: 'driver_license', icon: 'Award' as const },
     ],
-    [isRTL]
+    [t]
   );
 
   const rowDir = isRTL ? ('row-reverse' as const) : ('row' as const);
@@ -319,7 +286,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             {isVerified && (
               <GlassBadgeIcon
                 icon="Verified"
-                label={isRTL ? 'تایید شده' : 'Verified'}
+                label={t('verification.badge')}
                 color="pink"
               />
             )}
@@ -341,21 +308,13 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             <View style={[styles.dot, { backgroundColor: colors.brandPink }]} />
             <Text style={[styles.statusText, { color: colors.brandPink }]}>
               {isVerified
-                ? isRTL
-                  ? 'حساب کاربری تایید شده • هویت معتبر'
-                  : 'Verified Account • Trusted Profile'
+                ? t('verification.statusVerified')
                 : faceAttemptStatus === FACE_STATUS.PENDING
-                ? isRTL
-                  ? 'در حال بررسی احراز هویت'
-                  : 'Verification Under Review'
+                ? t('verification.statusPending')
                 : faceAttemptStatus === FACE_STATUS.REJECTED ||
                     faceAttemptStatus === FACE_STATUS.FAILED
-                ? isRTL
-                  ? 'احراز چهره تایید نشد • دوباره تلاش کنید'
-                  : 'Face verification failed • Try again'
-                : isRTL
-                ? 'هنوز احراز هویت نشده'
-                : 'Not verified yet'}
+                ? t('verification.statusRejected')
+                : t('verification.statusNotStarted')}
             </Text>
           </View>
 
@@ -370,7 +329,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
                 —
               </Text>
               <Text style={[styles.statLbl, { color: colors.textTertiary }]}>
-                {isRTL ? 'امتیاز هویت در دسترس نیست' : 'Trust score unavailable'}
+                {t('verification.trustScoreUnavailable')}
               </Text>
             </View>
             <View
@@ -384,15 +343,15 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
                 —
               </Text>
               <Text style={[styles.statLbl, { color: colors.textTertiary }]}>
-                {isRTL ? 'سطح هویت در دسترس نیست' : 'Trust tier unavailable'}
+                {t('verification.trustLevelUnavailable')}
               </Text>
             </View>
             <View style={styles.statBox}>
               <Text style={[styles.statVal, { color: colors.textPrimary }]}>
-                {isVerified ? (isRTL ? 'تاییدشده' : 'Verified') : (isRTL ? 'تاییدنشده' : 'Unverified')}
+                {t(isVerified ? 'verification.verified' : 'verification.notVerified')}
               </Text>
               <Text style={[styles.statLbl, { color: colors.textTertiary }]}>
-                {isRTL ? 'وضعیت حساب' : 'Account status'}
+                {t('verification.accountStatus')}
               </Text>
             </View>
           </View>
@@ -400,7 +359,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
 
         {/* Verification Checkpoints */}
         <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
-          {isRTL ? 'مراحل احراز هویت' : 'VERIFICATION MILESTONES'}
+          {t('verification.sectionMethods')}
         </Text>
 
         <GlassCard style={styles.cardItem}>
@@ -410,25 +369,16 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             </View>
             <View style={[{ flex: 1 }, textSpacing]}>
               <Text style={[styles.itemTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'اسکن بیومتریک چهره' : 'Biometric Face Scan'}
+                {t('verification.faceTitle')}
               </Text>
               <Text style={[styles.itemDesc, { color: colors.textSecondary, textAlign }]}>
                 {faceAttemptStatus === FACE_STATUS.PENDING
-                  ? isRTL
-                    ? 'در حال بررسی توسط سامانه...'
-                    : 'Under review...'
+                  ? t('verification.reviewing')
                   : faceAttemptStatus === FACE_STATUS.REJECTED || faceAttemptStatus === FACE_STATUS.FAILED
-                  ? isRTL
-                    ? `تایید نشد${faceFailureReason ? ` · ${faceFailureReason}` : ''}`
-                    : `Not approved${faceFailureReason ? ` · ${faceFailureReason}` : ''}`
+                  ? t('verification.notApproved', { reason: faceFailureReason ? ` · ${faceFailureReason}` : '' })
                   : isVerified
-                  ? isRTL
-                    ? 'تشخیص زنده بودن سه‌بعدی · تایید شده'
-                    : '3D dynamic liveness · Verified'
-                  : isRTL
-                  ? 'تشخیص زنده بودن سه‌بعدی'
-                  : '3D dynamic liveness detection'}
-                {faceScore !== null ? ` · ${(faceScore * 100).toFixed(0)}%` : ''}
+                  ? t('verification.faceApproved')
+                  : t('verification.faceDescription')}
               </Text>
             </View>
             <GlassButton
@@ -438,16 +388,10 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
               disabled={isFaceBusy || isVerified}
             >
               {isVerified
-                ? isRTL
-                  ? 'تایید شده'
-                  : 'Verified'
+                ? t('verification.verified')
                 : isFaceBusy
-                ? isRTL
-                  ? 'در حال ارسال...'
-                  : 'Submitting...'
-                : isRTL
-                ? 'اسکن'
-                : 'Scan'}
+                ? t('verification.submitting')
+                : t('verification.start')}
             </GlassButton>
           </View>
         </GlassCard>
@@ -459,10 +403,10 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             </View>
             <View style={[{ flex: 1 }, textSpacing]}>
               <Text style={[styles.itemTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'کارت شناسایی معتبر' : 'Government Photo ID'}
+                {t('verification.documentTitle')}
               </Text>
               <Text style={[styles.itemDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL ? 'کارت ملی یا گذرنامه' : "Passport or Driver's License"}
+                {t('verification.documentDescription')}
               </Text>
             </View>
             <GlassButton
@@ -470,7 +414,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
               size="sm"
               onPress={() => setShowDocModal(true)}
             >
-              {isRTL ? 'تنظیمات' : 'Configure'}
+              {t('verification.edit')}
             </GlassButton>
           </View>
         </GlassCard>
@@ -482,10 +426,10 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             </View>
             <View style={[{ flex: 1 }, textSpacing]}>
               <Text style={[styles.itemTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'احراز شماره موبایل' : 'Phone Authentication'}
+                {t('verification.phoneTitle')}
               </Text>
               <Text style={[styles.itemDesc, { color: colors.textSecondary, textAlign }]}>
-                {accountOverview?.phoneNumber || me.phone || (isRTL ? 'شماره‌ای ثبت نشده' : 'No phone number on file')}
+                {accountOverview?.phoneNumber || me.phone || t('verification.phoneMissing')}
               </Text>
             </View>
           </View>
@@ -498,10 +442,10 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             </View>
             <View style={[{ flex: 1 }, textSpacing]}>
               <Text style={[styles.itemTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'ایمیل حساب' : 'Account Email'}
+                {t('verification.emailTitle')}
               </Text>
               <Text style={[styles.itemDesc, { color: colors.textSecondary, textAlign }]}>
-                {accountOverview?.email || me.email || (isRTL ? 'ایمیلی ثبت نشده' : 'No email on file')}
+                {accountOverview?.email || me.email || t('verification.emailMissing')}
               </Text>
             </View>
           </View>
@@ -509,31 +453,25 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
 
         {/* Benefits Section */}
         <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
-          {isRTL ? 'مزایای کاربر تایید شده' : 'VERIFIED OPERATOR PERKS'}
+          {t('verification.benefitsTitle')}
         </Text>
         <GlassCard style={styles.cardItem}>
           <View style={[styles.perkRow, { flexDirection: rowDir }]}>
             <Award size={18} color={colors.brandPink} />
             <Text style={[styles.perkText, { color: colors.textPrimary, textAlign }]}>
-              {isRTL
-                ? 'اولویت بالا در ساخت و میزبانی اکیپ‌ها'
-                : 'High-priority squad creation and hosting'}
+              {t('verification.benefitHost')}
             </Text>
           </View>
           <View style={[styles.perkRow, { marginTop: spacing.md, flexDirection: rowDir }]}>
             <Zap size={18} color={colors.brandPink} />
             <Text style={[styles.perkText, { color: colors.textPrimary, textAlign }]}>
-              {isRTL
-                ? 'عضویت بدون معطلی در مأموریت‌های خصوصی'
-                : 'Instant admission to private tactical missions'}
+              {t('verification.benefitAccess')}
             </Text>
           </View>
           <View style={[styles.perkRow, { marginTop: spacing.md, flexDirection: rowDir }]}>
             <Sparkles size={18} color={colors.brandPink} />
             <Text style={[styles.perkText, { color: colors.textPrimary, textAlign }]}>
-              {isRTL
-                ? 'نشان شیشه‌ای متمایز تایید هویت'
-                : 'Distinguished pink liquid glass identity badge'}
+              {t('verification.benefitSafety')}
             </Text>
           </View>
         </GlassCard>
@@ -546,12 +484,8 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             onPress={handleToggleVerification}
           >
             {isVerified
-              ? isRTL
-                ? 'غیرفعال‌سازی موقت نشان تایید'
-                : 'Disable Verified Badge'
-              : isRTL
-              ? 'درخواست تایید دستی مدارک'
-              : 'Request Manual Verification'}
+              ? t('verification.disableBadge')
+              : t('verification.requestManual')}
           </GlassButton>
         </View>
       </ScrollView>
@@ -560,11 +494,11 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
       <GlassSheet
         open={showDocModal}
         onClose={() => setShowDocModal(false)}
-        title={isRTL ? 'تایید مدرک شناسایی' : 'Document Verification'}
+        title={t('verification.documentSheetTitle')}
       >
         <View style={{ paddingVertical: spacing.sm }}>
           <Text style={[styles.label, { color: colors.textSecondary, textAlign }]}>
-            {isRTL ? 'نوع مدرک' : 'DOCUMENT TYPE'}
+            {t('verification.documentType')}
           </Text>
           <View style={{ marginTop: spacing.sm }}>
             <TactileSegmented
@@ -580,7 +514,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
               { marginTop: spacing.lg, color: colors.textSecondary, textAlign },
             ]}
           >
-            {isRTL ? 'شماره مدرک' : 'DOCUMENT NUMBER'}
+            {t('verification.documentNumber')}
           </Text>
           <TextInput
             style={[
@@ -603,7 +537,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
               { marginTop: spacing.lg, color: colors.textSecondary, textAlign },
             ]}
           >
-            {isRTL ? 'کشور صادرکننده' : 'ISSUING JURISDICTION'}
+            {t('verification.issuingCountry')}
           </Text>
           <TextInput
             style={[
@@ -628,12 +562,8 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
               disabled={docScanning}
             >
               {docScanning
-                ? isRTL
-                  ? 'در حال اعتبارسنجی و رمزنگاری...'
-                  : 'Encrypting & Validating...'
-                : isRTL
-                ? 'ثبت و ارسال مدرک شناسایی'
-                : 'Submit ID Document'}
+                ? t('verification.processingDocument')
+                : t('verification.submitDocument')}
             </GlassButton>
           </View>
         </View>
@@ -643,7 +573,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
       <GlassSheet
         open={showFaceModal}
         onClose={() => setShowFaceModal(false)}
-        title={isRTL ? 'اسکن سه‌بعدی بیومتریک' : '3D Biometric Liveness'}
+        title={t('verification.faceSheetTitle')}
       >
         <View style={{ alignItems: 'center', paddingVertical: spacing.xl }}>
           <View
@@ -660,31 +590,23 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
 
           <Text style={[styles.scanStatusText, { color: colors.textPrimary }]}>
             {faceScanStep === 'scanning' &&
-              (isRTL ? 'در حال آماده‌سازی دوربین سلفی...' : 'Preparing selfie camera...')}
+              t('verification.cameraPreparing')}
             {faceScanStep === 'smiling' &&
-              (isRTL
-                ? 'در حال آپلود سلفی و ارسال برای بررسی...'
-                : 'Uploading selfie and submitting...')}
+              t('verification.selfieSending')}
             {faceScanStep === 'success' &&
-              (isRTL
-                ? '✓ سلفی شما ثبت شد'
-                : '✓ Your selfie was submitted')}
+              t('verification.selfieSubmitted')}
           </Text>
 
           <Text style={[styles.scanDesc, { color: colors.textSecondary }]}>
             {faceScanStep === 'success'
-              ? isRTL
-                ? 'نتیجه از طریق اعلان به شما اطلاع داده می‌شود.'
-                : 'You will be notified with the result.'
-              : isRTL
-              ? 'چهره خود را داخل کادر نگه دارید و از نور مناسب مطمئن شوید. آواتار پروفایل باید از قبل تنظیم شده باشد.'
-              : 'Keep your face inside the frame with good lighting. A profile avatar must be set first.'}
+              ? t('verification.resultNotice')
+              : t('verification.selfieInstructions')}
           </Text>
 
           {faceScanStep === 'success' && (
             <View style={{ marginTop: spacing.xl, width: '100%' }}>
               <GlassButton variant="primary" fullWidth onPress={() => setShowFaceModal(false)}>
-                {isRTL ? 'تکمیل' : 'Done'}
+                {t('verification.done')}
               </GlassButton>
             </View>
           )}

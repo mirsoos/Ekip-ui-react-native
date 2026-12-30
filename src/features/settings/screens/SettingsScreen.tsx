@@ -39,7 +39,6 @@ export function SettingsScreenComponent({
   onOpenPrivacy,
   onOpenSecurity,
   onOpenNotifications,
-  onOpenLocation,
   onOpenChatTheme,
   onOpenOnboarding,
   onSignOut,
@@ -51,7 +50,6 @@ export function SettingsScreenComponent({
   onOpenPrivacy?: () => void;
   onOpenSecurity?: () => void;
   onOpenNotifications?: () => void;
-  onOpenLocation?: () => void;
   onOpenChatTheme?: () => void;
   onOpenOnboarding?: () => void;
   onSignOut: () => void;
@@ -245,15 +243,6 @@ export function SettingsScreenComponent({
                 title={isRTL ? 'امنیت و ورود دو مرحله‌ای' : 'Security & 2FA'}
                 subtitle={isRTL ? 'گذرواژه، کلیدهای امنیتی و نشست‌های فعال' : 'Cryptographic passkeys & sessions'}
                 onPress={onOpenSecurity}
-                showChevron
-              />
-              <SettingsDivider />
-              <GlassListItem
-                icon="MapPin"
-                iconBg={`${colors.brandAmber}33`}
-                title={t('settings.location')}
-                subtitle={t('settings.locationSub')}
-                onPress={onOpenLocation}
                 showChevron
               />
             </GlassCard>

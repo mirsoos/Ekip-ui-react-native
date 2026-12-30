@@ -49,10 +49,12 @@ export const MediaMessage = React.memo(function MediaMessage({
       <View style={styles.audioWrapper}>
         <AudioPlayer
           messageId={message.id}
-          duration={attachment.duration || 15}
+          url={attachment.url}
+          duration={attachment.duration}
           waveform={attachment.waveform}
           isMe={isMe}
         />
+        {!!message.text && <Text style={{color:isMe?themeConfig.myBubbleText:themeConfig.theirBubbleText}}>{message.text}</Text>}
         <View style={styles.audioFooter}>
           <Text
             style={[
@@ -84,10 +86,11 @@ export const MediaMessage = React.memo(function MediaMessage({
         </View>
         <View style={styles.docInfo}>
           <Text numberOfLines={1} style={styles.docName}>
-            {attachment.fileName || 'Document.pdf'}
+            {attachment.fileName || attachment.mimeType}
           </Text>
+          {!!message.text && <Text style={{color:isMe?themeConfig.myBubbleText:themeConfig.theirBubbleText}}>{message.text}</Text>}
           <Text style={styles.docSize}>
-            {attachment.fileSize ? `${Math.round(attachment.fileSize / 1024)} KB` : '128 KB'}
+            {attachment.fileSize ? `${Math.round(attachment.fileSize / 1024)} KB` : ''}
           </Text>
         </View>
         <View style={styles.docFooter}>
@@ -200,8 +203,8 @@ export const MediaMessage = React.memo(function MediaMessage({
         source={{ uri: attachment.url }}
         style={styles.image}
         contentFit="cover"
-        transition={200}
-        placeholder={{ blurhash: attachment.blurhash || 'L6PZfSi_.AyE_3t7t7R**0o#DgR4' }}
+        transition={120}
+        allowDownscaling
         cachePolicy="memory-disk"
         recyclingKey={attachment.id}
       />

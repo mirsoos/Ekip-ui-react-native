@@ -128,28 +128,28 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
   const handleUnblockUser = useCallback(async (id: string, name: string) => {
     try {
       await unblockUser.mutateAsync(id);
-      showToast(isRTL ? `مسدودی کاربر «${name}» برداشته شد` : `Unblocked ${name}`, 'success');
+      showToast(t('privacy.unblockedToast', { name }), 'success');
     } catch (err) {
       showToast(parseGrpcError(err, language).message, 'error');
     }
-  }, [unblockUser, isRTL, language, showToast]);
+  }, [unblockUser, language, showToast, t]);
 
   const dmOptions = useMemo(
     () => [
-      { label: isRTL ? 'همه' : 'Everyone', value: 'everyone', icon: 'Globe' as const },
-      { label: isRTL ? 'دوستانِ دوستان' : 'Mutuals', value: 'friends_of_friends', icon: 'Users' as const },
-      { label: isRTL ? 'دوستان' : 'Friends', value: 'friends', icon: 'Heart' as const },
+      { label: t('privacy.audienceEveryone'), value: 'everyone', icon: 'Globe' as const },
+      { label: t('privacy.audienceMutuals'), value: 'friends_of_friends', icon: 'Users' as const },
+      { label: t('privacy.audienceFriends'), value: 'friends', icon: 'Heart' as const },
     ],
-    [isRTL]
+    [t]
   );
 
   const inviteOptions = useMemo(
     () => [
-      { label: isRTL ? 'همه' : 'Everyone', value: 'everyone', icon: 'Globe' as const },
-      { label: isRTL ? 'تاییدشده‌ها' : 'Verified', value: 'verified', icon: 'Award' as const },
-      { label: isRTL ? 'دوستان' : 'Friends', value: 'friends', icon: 'UserCheck' as const },
+      { label: t('privacy.audienceEveryone'), value: 'everyone', icon: 'Globe' as const },
+      { label: t('privacy.audienceVerified'), value: 'verified', icon: 'Award' as const },
+      { label: t('privacy.audienceFriends'), value: 'friends', icon: 'UserCheck' as const },
     ],
-    [isRTL]
+    [t]
   );
 
   const rowDir = isRTL ? ('row-reverse' as const) : ('row' as const);
@@ -170,7 +170,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
         }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Tactical Ghost Mode Hero */}
+        {/* Online status visibility */}
         <GlassCard
           variant="thick"
           style={[styles.ghostCard, { borderColor: ghostMode ? colors.glassBorderActive : colors.glassBorder }]}
@@ -192,12 +192,10 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.ghostTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'حالت مخفی (Ghost Mode)' : 'Incognito Mode'}
+                {t('privacy.hiddenMode')}
               </Text>
               <Text style={[styles.ghostDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL
-                  ? 'مشاهده اکیپ‌ها بدون نمایش وضعیت آنلاین به سایر کاربران'
-                  : 'Browse Ekips without showing your online presence'}
+                {t('privacy.hiddenModeDescription')}
               </Text>
             </View>
             <LiquidGlassToggle
@@ -205,13 +203,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
               onChange={(val) => {
                 setGhostMode(val);
                 showToast(
-                  val
-                    ? isRTL
-                      ? 'حالت مخفی فعال شد'
-                      : 'Incognito activated'
-                    : isRTL
-                    ? 'حالت مخفی غیرفعال شد'
-                    : 'Incognito deactivated'
+                  t(val ? 'privacy.hiddenOn' : 'privacy.hiddenOff')
                 );
               }}
               size="sm"
@@ -221,18 +213,16 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
 
         {/* Visibility */}
         <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
-          {isRTL ? 'قابلیت مشاهده و حریم خصوصی' : 'VISIBILITY & PRIVACY'}
+          {t('privacy.sectionVisibility')}
         </Text>
         <GlassCard style={styles.cardSection}>
           <View style={[styles.settingRow, { flexDirection: rowDir }]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.settingTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'پروفایل خصوصی' : 'Private Profile'}
+                {t('privacy.privateProfile')}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL
-                  ? 'فقط دوستان و اعضای اکیپ مشترک اطلاعات شما را ببینند'
-                  : 'Only friends and shared Ekip members see full info'}
+                {t('privacy.privateProfileDescription')}
               </Text>
             </View>
             <LiquidGlassToggle
@@ -247,12 +237,10 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
           <View style={[styles.settingRow, { flexDirection: rowDir }]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.settingTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'قابل جستجو در رادار عمومی' : 'Discoverable in Global Search'}
+                {t('privacy.searchable')}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL
-                  ? 'به سایر کاربران اجازه یافتن شما با نام کاربری را می‌دهد'
-                  : 'Allow operators to locate you by handle'}
+                {t('privacy.searchableDescription')}
               </Text>
             </View>
             <LiquidGlassToggle
@@ -267,12 +255,10 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
           <View style={[styles.settingRow, { flexDirection: rowDir }]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.settingTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'نمایش وضعیت آنلاین بودن' : 'Show Live Online Status'}
+                {t('privacy.showOnline')}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL
-                  ? 'نمایش تیک سبز رنگ در هنگام حضور در برنامه'
-                  : 'Display green telemetry dot when active'}
+                {t('privacy.showOnlineDescription')}
               </Text>
             </View>
             <LiquidGlassToggle
@@ -287,12 +273,10 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
           <View style={[styles.settingRow, { flexDirection: rowDir }]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.settingTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'نمایش در اعضای اکیپ' : 'Display in Squad Attendees'}
+                {t('privacy.attendeeList')}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL
-                  ? 'نمایش آواتار شما در اکیپ‌هایی که پیوسته‌اید'
-                  : 'List your avatar in squads you have joined'}
+                {t('privacy.attendeeListDescription')}
               </Text>
             </View>
             <LiquidGlassToggle
@@ -305,18 +289,16 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
 
         {/* Location Visibility */}
         <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
-          {isRTL ? 'دقت موقعیت مکانی' : 'LOCATION PRECISION'}
+          {t('privacy.sectionLocation')}
         </Text>
         <GlassCard style={styles.cardSection}>
           <View style={[styles.settingRow, { flexDirection: rowDir }]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.settingTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'موقعیت زنده با دقت بالا' : 'High-Precision GPS'}
+                {t('privacy.preciseLocation')}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL
-                  ? 'اشتراک مختصات دقیق (خطای زیر ۵۰ متر) با اکیپ'
-                  : 'Share exact coordinates (within 50m) with squads'}
+                {t('privacy.preciseLocationDescription')}
               </Text>
             </View>
             <LiquidGlassToggle
@@ -331,12 +313,10 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
           <View style={[styles.settingRow, { flexDirection: rowDir }]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.settingTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'نمایش محله / بخش شهری' : 'Show Neighborhood / Sector'}
+                {t('privacy.neighborhood')}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
-                {isRTL
-                  ? 'محدوده تقریبی در پروفایل شما نشان داده شود'
-                  : 'Approximate zone visible on your profile card'}
+                {t('privacy.neighborhoodDescription')}
               </Text>
             </View>
             <LiquidGlassToggle
@@ -349,11 +329,11 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
 
         {/* Direct Messages Audience */}
         <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
-          {isRTL ? 'مجوزهای ارتباطی' : 'COMMUNICATION PERMISSIONS'}
+          {t('privacy.sectionCommunication')}
         </Text>
         <GlassCard style={styles.cardSection}>
           <Text style={[styles.segmentedLabel, { color: colors.textSecondary, textAlign }]}>
-            {isRTL ? 'چه کسانی می‌توانند پیام خصوصی بفرستند' : 'WHO CAN DIRECT MESSAGE YOU'}
+            {t('privacy.directMessageAudience')}
           </Text>
           <View style={{ marginTop: spacing.sm }}>
             <TactileSegmented
@@ -361,9 +341,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
               value={dmAudience}
               onChange={(v) => {
                 setDmAudience(v as Audience);
-                showToast(
-                  isRTL ? 'تنظیمات پیام خصوصی به‌روزرسانی شد' : `DMs set to ${v}`
-                );
+                showToast(t('privacy.dmUpdated'));
               }}
             />
           </View>
@@ -374,9 +352,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
               { marginTop: spacing.lg, color: colors.textSecondary, textAlign },
             ]}
           >
-            {isRTL
-              ? 'چه کسانی می‌توانند شما را به اکیپ دعوت کنند'
-              : 'WHO CAN INVITE YOU TO MISSIONS'}
+            {t('privacy.inviteAudience')}
           </Text>
           <View style={{ marginTop: spacing.sm }}>
             <TactileSegmented
@@ -384,9 +360,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
               value={inviteAudience}
               onChange={(v) => {
                 setInviteAudience(v as InviteAudience);
-                showToast(
-                  isRTL ? 'تنظیمات دعوت به اکیپ به‌روزرسانی شد' : `Invites set to ${v}`
-                );
+                showToast(t('privacy.inviteUpdated'));
               }}
             />
           </View>
@@ -394,7 +368,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
 
         {/* Blocked Accounts */}
         <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
-          {isRTL ? 'امنیت و محدودیت‌ها' : 'SAFETY & RESTRICTIONS'}
+          {t('privacy.sectionBlocked')}
         </Text>
         <GlassCard style={styles.cardSection}>
           <TouchableOpacity
@@ -409,14 +383,12 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
             </View>
             <View style={[{ flex: 1 }, textSpacing]}>
               <Text style={[styles.settingTitle, { color: colors.textPrimary, textAlign }]}>
-                {isRTL ? 'کاربران مسدود شده' : 'Blocked Operators'}
+                {t('privacy.blockedTitle')}
               </Text>
               <Text style={[styles.settingDesc, { color: colors.textSecondary, textAlign }]}>
                 {blockedListState === 'loading'
                   ? t('privacy.blockedLoading')
-                  : isRTL
-                  ? `${blockedList.length} کاربر در لیست مسدود`
-                  : `${blockedList.length} accounts restricted`}
+                  : t('privacy.blockedCount', { count: blockedList.length })}
               </Text>
             </View>
             <ChevronIcon size={18} color={colors.textTertiary} />
@@ -428,7 +400,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
       <GlassSheet
         open={showBlockedSheet}
         onClose={() => setShowBlockedSheet(false)}
-        title={isRTL ? 'کاربران مسدود شده' : 'Blocked Operators'}
+        title={t('privacy.blockedTitle')}
       >
         <View style={{ paddingVertical: spacing.sm }}>
           {blockedListState === 'loading' ? (
@@ -436,16 +408,16 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
           ) : blockedListState === 'error' ? (
             <View style={{ alignItems: 'center', gap: spacing.sm }}>
               <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
-                {isRTL ? 'بارگذاری فهرست مسدودشدگان ناموفق بود.' : 'Could not load blocked users.'}
+                {t('privacy.loadBlockedError')}
               </Text>
               <GlassButton variant="secondary" size="sm" onPress={() => void blockedUsersQuery.refetch().catch(() => {})}>
-                {isRTL ? 'تلاش دوباره' : 'Retry'}
+                {t('privacy.retry')}
               </GlassButton>
             </View>
           ) : blockedList.length === 0 ? (
             <View style={{ paddingVertical: spacing.xxl, alignItems: 'center' }}>
               <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
-                {isRTL ? 'هیچ کاربری در لیست مسدودی نیست' : 'No blocked accounts'}
+                {t('privacy.noBlocked')}
               </Text>
             </View>
           ) : (
@@ -478,7 +450,7 @@ export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
                   size="sm"
                   onPress={() => handleUnblockUser(user.id, user.name)}
                 >
-                  {isRTL ? 'رفع مسدودی' : 'Unblock'}
+                  {t('privacy.unblock')}
                 </GlassButton>
               </View>
             ))

@@ -16,7 +16,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardGestureArea } from 'react-native-keyboard-controller';
-import { LinearGradient } from 'expo-linear-gradient';
+import { setStringAsync } from 'expo-clipboard';
+import { useToast } from '@/src/lib/ToastContext';
+import { ForwardSheet } from './ConversationTools';
+import { PollComposer } from './InputBar/PollComposer';
 import { useAuthStore } from '@/src/store/authStore';
 import { useI18n } from '../../../lib/i18n';
 
@@ -46,7 +49,7 @@ import { ChatSearchBar } from './Search/ChatSearchBar';
 import { TypingIndicator } from './Typing/TypingIndicator';
 import { MediaLightbox } from './Media/MediaLightbox';
 import { getSinglePillContentPaddingTop } from '../../../lib/headerLayout';
-import type { Message, Attachment, Author, ReplyPreview, BubbleLayout } from '../types/chat.types';
+import type { Message, Attachment, Author, ReplyPreview } from '../types/chat.types';
 
 export interface ChatContainerProps {
   conversationId: string;
@@ -67,6 +70,10 @@ function ChatContent({
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(0, insets.bottom - 4);
   const { t } = useI18n();
+  const { showToast } = useToast();
+  const [composerHeight, resize] = useState(68);
+  const [forwardIds, forward] = useState<string[]>([]);
+  const [pollOpen, openPoll] = useState(false);
   const me = useAuthStore((s) => s.me);
 
   const storeBackgroundUri = useChatCustomBackgroundUri();
@@ -203,7 +210,6 @@ function ChatContent({
 
   // Action Sheet state
   const [actionSheetMessage, setActionSheetMessage] = useState<Message | null>(null);
-  const [bubbleLayout, setBubbleLayout] = useState<BubbleLayout | null>(null);
   const selectedMessage = useChatStore((state) => state.selectedMessage);
   const isContextActive = Boolean(selectedMessage);
   const backdropOpacity = useSharedValue(0);
@@ -302,9 +308,8 @@ function ChatContent({
   );
 
   const handleLongPress = useCallback(
-    (message: Message, layout?: BubbleLayout) => {
+    (message: Message) => {
       dismissKeyboard();
-      setBubbleLayout(layout || null);
       setActionSheetMessage(message);
       useChatStore.getState().setSelectedMessage(message);
     },
@@ -313,14 +318,14 @@ function ChatContent({
 
   const handleCloseActionSheet = useCallback(() => {
     setActionSheetMessage(null);
-    setBubbleLayout(null);
     useChatStore.getState().setSelectedMessage(null);
   }, []);
 
   const handleSend = useCallback(
     async (text: string, attachments?: Attachment[]) => {
-      await sendMessage(text, attachments);
+      const pending = sendMessage(text, attachments);
       scrollToBottom(true);
+      await pending;
     },
     [sendMessage, scrollToBottom]
   );
@@ -340,11 +345,12 @@ function ChatContent({
     []
   );
 
-  const handleCopyText = useCallback((text: string) => {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined') {
-      navigator.clipboard?.writeText(text);
-    }
-  }, []);
+  const handleCopyText = useCallback(async (text: string) => {
+    try {
+      if (!await setStringAsync(text)) throw Error();
+      showToast(t('chat.copied'));
+    } catch { showToast(t('chat.copyError'), 'error'); }
+  }, [showToast, t]);
 
   // Targeted Quote-Jumping
   const handlePressReply = useCallback(
@@ -354,33 +360,7 @@ function ChatContent({
     [conversationId]
   );
 
-  const handleForwardSelected = useCallback(
-    async (ids: string[]) => {
-      const messagesMap = useChatStore.getState().messages;
-      const msgs = ids.map((id) => messagesMap[id]).filter(Boolean) as Message[];
-      if (msgs.length > 0) {
-        await useChatStore.getState().forwardMessages([conversationId], msgs, currentUserAuthor);
-      }
-      useChatStore.getState().exitSelectionMode();
-    },
-    [conversationId, currentUserAuthor]
-  );
-
-  const handleCreatePoll = useCallback(() => {
-    useChatStore.getState().sendPollMessage(
-      conversationId,
-      'What feature should we ship next?',
-      [
-        '⚡ Zero-lag Voice Notes',
-        '🎨 Custom Glass Themes',
-        '🔒 Telegram Spoilers & Formats',
-        '📊 Interactive Polls',
-      ],
-      false,
-      false,
-      currentUserAuthor
-    );
-  }, [conversationId, currentUserAuthor]);
+  const handleCreatePoll = useCallback(() => openPoll(true), []);
 
   // In-Chat Search match navigation
   const handleNavigateSearchMatch = useCallback(
@@ -451,12 +431,7 @@ function ChatContent({
     setEditingMessageStore(null);
   }, [setEditingMessageStore]);
 
-  const handleForwardMessage = useCallback(
-    (msg: Message) => {
-      enterSelectionMode(msg.id);
-    },
-    [enterSelectionMode]
-  );
+  const handleForwardMessage = useCallback((msg: Message) => forward([msg.id]), []);
 
   const handlePinMessage = useCallback(
     (msg: Message) => {
@@ -465,15 +440,6 @@ function ChatContent({
     [conversationId, pinMessageStore]
   );
 
-  const handleDeleteForEveryone = useCallback(
-    (messageId: string) => {
-      deleteMessage(messageId);
-    },
-    [deleteMessage]
-  );
-
-  // Header Top Gradient Overlay covering safe area/status bar down to the chat header
-  const headerOverlayHeight = getSinglePillContentPaddingTop(insets.top) + 24;
 
   const BackgroundComponent = hasCustomBackground ? ImageBackground : View;
   const backgroundProps = hasCustomBackground
@@ -497,18 +463,6 @@ function ChatContent({
         <Animated.View style={[styles.contentFlex, containerAnimatedStyle, { zIndex: 2 }]}>
           {/* Optional Custom Chat Header */}
           {headerComponent}
-
-          {/* Header Top Gradient Overlay: high-opacity black at top fading to transparent at header base */}
-          <View
-            pointerEvents="none"
-            style={[styles.headerTopScrim, { height: headerOverlayHeight }]}
-          >
-            <LinearGradient
-              colors={['rgba(0, 0, 0, 0.85)', 'rgba(0, 0, 0, 0.55)', 'rgba(0, 0, 0, 0.20)', 'rgba(0, 0, 0, 0)']}
-              locations={[0, 0.45, 0.78, 1]}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
 
           {/* Expandable Top In-Chat Search Bar */}
           <ChatSearchBar
@@ -573,7 +527,7 @@ function ChatContent({
               contentPaddingTop={
                 getSinglePillContentPaddingTop(insets.top) + (isSearchBarOpen ? 60 : 8)
               }
-              contentPaddingBottom={68}
+              contentPaddingBottom={composerHeight + 8}
             />
 
             {/* Quick Return to Bottom (newest messages) FAB */}
@@ -596,6 +550,7 @@ function ChatContent({
           {!isSelectionMode && (
             <Animated.View
               pointerEvents="box-none"
+              onLayout={e => resize(Math.ceil(e.nativeEvent.layout.height))}
               style={[
                 styles.inputWrapper,
                 inputContainerAnimatedStyle,
@@ -603,6 +558,7 @@ function ChatContent({
               ]}
             >
               <ChatInput
+                key={conversationId}
                 conversationId={conversationId}
                 onSendMessage={handleSend}
                 replyingTo={replyingTo}
@@ -621,16 +577,15 @@ function ChatContent({
           {/* Multi-Select Floating Action Bar */}
           <SelectionActionBar
             conversationId={conversationId}
-            onForwardSelected={handleForwardSelected}
+            onForwardSelected={forward}
             onDeleteSelected={(ids) => useChatStore.getState().deleteMessagesBatch(conversationId, ids)}
           />
         </Animated.View>
 
         {/* Action Sheet & Reaction Overlay */}
-        <MessageActionSheet
+        {actionSheetMessage && <MessageActionSheet
           visible={!!actionSheetMessage}
           message={actionSheetMessage}
-          bubbleLayout={bubbleLayout}
           currentUserId={currentUserId}
           onClose={handleCloseActionSheet}
           onSelectReaction={handleToggleReaction}
@@ -642,8 +597,7 @@ function ChatContent({
           onPinMessage={handlePinMessage}
           onForwardMessage={handleForwardMessage}
           onSelectMessage={(msg) => enterSelectionMode(msg.id)}
-          onDeleteForEveryone={handleDeleteForEveryone}
-        />
+        />}
 
         {/* Shared Lightbox Media Viewer Modal with Pinch, Double-Tap & Dismiss Gestures */}
         {lightboxMedia && (
@@ -654,6 +608,8 @@ function ChatContent({
             onClose={() => setLightboxMedia(null)}
           />
         )}
+        {forwardIds.length > 0 && <ForwardSheet conversationId={conversationId} ids={forwardIds} close={() => forward([])}/>}
+        {pollOpen && <PollComposer close={() => openPoll(false)} conversationId={conversationId}/>}
       </BackgroundComponent>
     </KeyboardGestureArea>
   );

@@ -1,3 +1,4 @@
+import { useI18n } from '@/src/lib/i18n';
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Pin, Forward } from 'lucide-react-native';
@@ -59,6 +60,7 @@ export const TextMessage = React.memo(function TextMessage({
   onPressReply,
   textColor,
 }: TextMessageProps) {
+  const { t } = useI18n();
   const timeStr = React.useMemo(() => formatMessageTime(message.createdAt), [message.createdAt]);
 
   const defaultTextColor = isMe ? themeConfig.myBubbleText : themeConfig.theirBubbleText;
@@ -72,7 +74,7 @@ export const TextMessage = React.memo(function TextMessage({
       {message.isPinned && (
         <View style={styles.pinnedRow}>
           <Pin size={11} color="#eab308" />
-          <Text style={styles.pinnedText}>Pinned</Text>
+          <Text style={styles.pinnedText}>{t('chat.pins')}</Text>
         </View>
       )}
 
@@ -87,7 +89,7 @@ export const TextMessage = React.memo(function TextMessage({
               { color: isMe ? 'rgba(255, 255, 255, 0.85)' : themeConfig.accentHex },
             ]}
           >
-            Forwarded from {message.forwardedFrom.fromName}
+            {t('chat.forwardedBy',{name:message.forwardedFrom.fromName})}
           </Text>
         </View>
       )}
@@ -142,6 +144,9 @@ export const TextMessage = React.memo(function TextMessage({
         />
       ) : isSearchMatching ? (
         <MatchingSearchText text={message.text} textColor={resolvedTextColor} />
+      ) : !message.linkPreview && !/[*_`~|@#>\[\]:/\\.]/.test(message.text) ? (
+        <Text style={[styles.messageText, {color:resolvedTextColor,writingDirection:'auto',
+          textAlign:/^[^a-zA-Z\u0600-\u06FF]*[\u0600-\u06FF]/.test(message.text)?'right':'left'}]}>{message.text}</Text>
       ) : (
         <MarkdownRenderer
           content={message.text}
@@ -156,11 +161,12 @@ export const TextMessage = React.memo(function TextMessage({
       {message.status === 'FAILED' && (
         <TouchableOpacity onPress={onRetry} activeOpacity={0.7} style={styles.errorContainer}>
           <Text style={styles.errorText}>
-            {message.error || 'Dispatch failed. Tap to retry.'}
+            {message.error || t('chat.failedToSend')}
           </Text>
         </TouchableOpacity>
       )}
 
+      {message.poll && <Text style={{color:resolvedTextColor}}>{t('chat.localPoll')}</Text>}
       {/* Timestamp & Delivery status footer */}
       <View style={styles.footerRow}>
         {message.isEdited && (
@@ -170,7 +176,7 @@ export const TextMessage = React.memo(function TextMessage({
               { color: isMe ? 'rgba(255, 255, 255, 0.55)' : colors.textTertiary },
             ]}
           >
-            edited
+            {t('chat.edited')}
           </Text>
         )}
         <Text

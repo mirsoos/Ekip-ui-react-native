@@ -1,3 +1,5 @@
+import { useTheme } from '@/src/lib/theme';
+import { useI18n } from '@/src/lib/i18n';
 import React, { useEffect } from 'react';
 import { StyleSheet, Pressable, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -20,7 +22,10 @@ interface SendButtonProps {
 export const SendButton = React.memo(function SendButton({
   onPress,
   disabled = false,
+  accentColor,
 }: SendButtonProps) {
+  const { colors } = useTheme();
+  const { t } = useI18n();
   const scale = useSharedValue(1);
 
   useEffect(() => {
@@ -64,7 +69,7 @@ export const SendButton = React.memo(function SendButton({
   });
 
   return (
-    <Pressable
+    <Pressable accessibilityLabel={t('chat.sendAction')}
       onPress={handlePress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
@@ -73,14 +78,14 @@ export const SendButton = React.memo(function SendButton({
     >
       <Animated.View style={[styles.button, animStyle]}>
         <LinearGradient
-          colors={['#f472b6', '#3b82f6']}
+          colors={[accentColor ?? colors.brandPink, colors.brandBlue]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.sendGrad}
         >
           <Send
             size={18}
-            color="#ffffff"
+            color={colors.white}
             strokeWidth={2.4}
             style={styles.icon}
           />

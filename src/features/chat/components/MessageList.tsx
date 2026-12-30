@@ -1,6 +1,8 @@
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   View,
+  Pressable,
+  FlatList,
   StyleSheet,
   ActivityIndicator,
   Platform,
@@ -14,6 +16,8 @@ import { useI18n } from '../../../lib/i18n';
 import { useTheme, useChatTheme, CHAT_THEMES, type ChatThemeConfig, type ThemeColors } from '../../../lib/theme';
 import type { Message, Attachment, ReplyPreview, BubbleLayout } from '../types/chat.types';
 
+const Timeline = Platform.OS === 'web' ? FlatList<string> : FlashList<string>;
+const recyclingOptions = { maxItemsInRecyclePool: 12, drawDistance: 220 };
 const DATE_FORMATTER_FA = new Intl.DateTimeFormat('fa-IR', {
   month: 'short',
   day: 'numeric',
@@ -109,7 +113,7 @@ interface MessageListProps {
 
 interface RowItemProps {
   messageId: string;
-  conversationId: string;
+  olderId?: string;
   isRTL: boolean;
   themeConfig: ChatThemeConfig;
   colors: ThemeColors;
@@ -126,7 +130,7 @@ interface RowItemProps {
 // Atomized single-message row subscriber with zero Reanimated allocations & primitive selectors
 const ConnectedMessageRow = React.memo(function ConnectedMessageRow({
   messageId,
-  conversationId,
+  olderId,
   isRTL,
   themeConfig,
   colors,
@@ -140,24 +144,8 @@ const ConnectedMessageRow = React.memo(function ConnectedMessageRow({
   onToggleReaction,
 }: RowItemProps) {
   const message = useChatMessage(messageId);
-  const olderCacheRef = useRef<{ ids?: string[]; msgId?: string; val: number }>({ val: -1 });
-  const olderCreatedAt = useChatStore((s) => {
-    const ids = s.conversationMessageIds[conversationId];
-    if (!ids) return -1;
-    if (olderCacheRef.current.ids === ids && olderCacheRef.current.msgId === messageId) {
-      return olderCacheRef.current.val;
-    }
-    const idx = ids.indexOf(messageId);
-    const val =
-      idx < 0 || idx === ids.length - 1
-        ? -1
-        : ids[idx + 1]
-        ? s.messages[ids[idx + 1]]?.createdAt ?? -1
-        : -1;
-    olderCacheRef.current = { ids, msgId: messageId, val };
-    return val;
-  });
-
+  const older = useChatStore(s => olderId ? s.messages[olderId] : undefined);
+  const olderCreatedAt = older?.createdAt ?? -1;
   const isSelectionMode = useChatIsSelectionMode();
   const isSelectedInSelection = useChatStore(
     (s) => s.isSelectionMode && s.selectedMessageIds.includes(messageId)
@@ -182,8 +170,8 @@ const ConnectedMessageRow = React.memo(function ConnectedMessageRow({
     >
       {showDateSeparator && (
         <View style={styles.dateSeparatorContainer}>
-          <View style={styles.dateSeparatorPill}>
-            <Text style={styles.dateSeparatorText}>
+          <View style={[styles.dateSeparatorPill, { backgroundColor: colors.glassTagBg, borderColor: colors.glassBorder }]}>
+            <Text style={[styles.dateSeparatorText, { color: colors.textSecondary }]}>
               {formatDateSeparator(message.createdAt, isRTL)}
             </Text>
           </View>
@@ -191,6 +179,7 @@ const ConnectedMessageRow = React.memo(function ConnectedMessageRow({
       )}
       <MessageBubble
         message={message}
+        grouped={!showDateSeparator && message.senderId === older?.senderId && message.createdAt - olderCreatedAt < 300000}
         isGroupChat={isGroupChat}
         currentUserId={currentUserId}
         isSelected={isSelected}
@@ -233,7 +222,29 @@ export const MessageList = React.memo(function MessageList({
   contentPaddingTop = 80,
   contentPaddingBottom = 12,
 }: MessageListProps) {
-  const { isRTL } = useI18n();
+  const retry = React.useRef<{index:number; attempts:number; timer?:ReturnType<typeof setTimeout>}>({index:-1,attempts:0});
+  React.useEffect(() => {
+    const job = retry.current;
+    return () => {clearTimeout(job.timer); job.index = -1;};
+  }, [messageIds]);
+  const cancelJump = useCallback(() => {
+    clearTimeout(retry.current.timer);
+    retry.current.index = -1;
+  }, []);
+  const recoverJump = useCallback(({index,averageItemLength}:{index:number;averageItemLength:number}) => {
+    const job = retry.current;
+    clearTimeout(job.timer);
+    if (job.index !== index) { job.index = index; job.attempts = 0; }
+    if (job.attempts++ >= 2) { job.index = -1; return; }
+    flashListRef?.current?.scrollToOffset({offset:index * averageItemLength,animated:false});
+    job.timer = setTimeout(() => {
+      if (job.index === index && index < messageIds.length) {
+        flashListRef?.current?.scrollToIndex({index,animated:false,viewPosition:0.5});
+      }
+    },120);
+  },[flashListRef,messageIds.length]);
+  const { isRTL, t } = useI18n();
+  const loaded = useChatStore(s => s.loadedConversations[conversationId] || s.clearedConversations[conversationId]);
   const { colors } = useTheme();
   const { chatTheme } = useChatTheme();
   const themeConfig = CHAT_THEMES[chatTheme] ?? CHAT_THEMES.default;
@@ -244,15 +255,14 @@ export const MessageList = React.memo(function MessageList({
   // Item type selector for recycling templates
   const getItemType = useCallback((item: string) => {
     const msg = useChatStore.getState().messages[item];
-    return msg?.attachments && msg.attachments.length > 0 ? 'media' : 'text';
+    return msg?.poll ? 'poll' : msg?.attachments?.[0]?.type ?? 'text';
   }, []);
 
-  // Memoized render item (independent of messageIds to avoid full-list re-renders)
   const renderItem = useCallback(
-    ({ item }: ListRenderItemInfo<string>) => (
+    ({ item, index }: ListRenderItemInfo<string>) => (
       <ConnectedMessageRow
         messageId={item}
-        conversationId={conversationId}
+        olderId={messageIds[index + 1]}
         isRTL={isRTL}
         themeConfig={themeConfig}
         colors={colors}
@@ -267,7 +277,7 @@ export const MessageList = React.memo(function MessageList({
       />
     ),
     [
-      conversationId,
+      messageIds,
       isRTL,
       themeConfig,
       colors,
@@ -288,10 +298,10 @@ export const MessageList = React.memo(function MessageList({
     if (!isLoadingHistory) return null;
     return (
       <View style={styles.historyLoader}>
-        <ActivityIndicator size="small" color="#38bdf8" />
+        <ActivityIndicator size="small" color={colors.brandPink} />
       </View>
     );
-  }, [isLoadingHistory]);
+  }, [isLoadingHistory, colors.brandPink]);
 
   // ListHeaderComponent appears visually at the BOTTOM of the inverted chat
   // where newer messages are loaded during bidirectional paging
@@ -299,10 +309,10 @@ export const MessageList = React.memo(function MessageList({
     if (!isLoadingNewer) return null;
     return (
       <View style={styles.historyLoader}>
-        <ActivityIndicator size="small" color="#38bdf8" />
+        <ActivityIndicator size="small" color={colors.brandPink} />
       </View>
     );
-  }, [isLoadingNewer]);
+  }, [isLoadingNewer, colors.brandPink]);
 
   // Handle pagination when user scrolls to historical ceiling
   const handleEndReached = useCallback(() => {
@@ -323,14 +333,16 @@ export const MessageList = React.memo(function MessageList({
 
   return (
     <View ref={containerRef} style={styles.listContainer}>
-      <FlashList
+      <Timeline
         ref={flashListRef as any}
         data={messageIds}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
-        getItemType={getItemType}
-        estimatedItemSize={76}
-        drawDistance={400}
+        {...(Platform.OS === 'web'
+          ? { initialNumToRender: 6, maxToRenderPerBatch: 5, windowSize: 3, updateCellsBatchingPeriod: 12,
+              onScrollToIndexFailed: recoverJump }
+          : { ...recyclingOptions, getItemType })}
+        onScrollBeginDrag={cancelJump}
         inverted={true}
         scrollsToTop={false}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -338,22 +350,30 @@ export const MessageList = React.memo(function MessageList({
         onEndReached={handleEndReached}
         onEndReachedThreshold={0.3}
         onScroll={onScroll}
-        scrollEventThrottle={100}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={dynamicContentContainerStyle}
-        ListHeaderComponent={listHeaderComponent}
-        ListFooterComponent={listFooterComponent}
+        ListEmptyComponent={isLoadingHistory ? undefined : !loaded ?
+          <Pressable style={styles.empty} onPress={() => void useChatStore.getState()
+            .loadConversationMessages(conversationId,currentUserId).catch(() => {})}>
+            <Text style={{color:colors.textSecondary,textAlign:'center'}}>{t('chat.loadFailed')}</Text>
+            <Text style={{color:colors.brandPink,textAlign:'center'}}>{t('chat.retry')}</Text>
+          </Pressable> :
+          <Text style={[styles.empty, {color:colors.textSecondary}]}>{t('chat.quickStart')}</Text>}
+        ListHeaderComponent={listHeaderComponent ?? undefined}
+        ListFooterComponent={listFooterComponent ?? undefined}
         // Inverted anchoring & smooth pagination
         maintainVisibleContentPosition={{
           minIndexForVisible: 0,
         }}
-        removeClippedSubviews={false}
+        removeClippedSubviews={Platform.OS === 'web'}
       />
     </View>
   );
 });
 
 const styles = StyleSheet.create({
+  empty: { textAlign: 'center', paddingVertical: 28 },
   listContainer: {
     flex: 1,
     overflow: 'hidden',
@@ -384,17 +404,14 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   dateSeparatorPill: {
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   dateSeparatorText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#ffffff',
     letterSpacing: 0.2,
   },
 });

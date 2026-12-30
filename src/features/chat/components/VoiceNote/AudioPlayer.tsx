@@ -1,192 +1,57 @@
-import React, { useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
-import { Play, Pause } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
-import { Waveform } from './Waveform';
-import { useChatAudioPlayback } from '../../store/chatStore';
-import { useChatTheme, CHAT_THEMES } from '../../../../lib/theme';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { Pause, Play } from 'lucide-react-native';
+import { useTheme, spacing } from '@/src/lib/theme';
+import { useI18n } from '@/src/lib/i18n';
+import { useChatStore } from '../../store/chatStore';
 
-export interface AudioPlayerProps {
-  messageId: string;
-  duration?: number;
-  waveform?: number[];
-  isMe?: boolean;
-}
+type Props = {messageId:string;url?:string;duration?:number;waveform?:number[];isMe?:boolean};
+const clock = (s:number) => Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 
-const formatSeconds = (sec: number): string => {
-  const s = Math.max(0, Math.floor(sec));
-  const mins = Math.floor(s / 60);
-  const remainder = s % 60;
-  return `${mins}:${remainder < 10 ? '0' : ''}${remainder}`;
-};
-
-export const AudioPlayer = React.memo(function AudioPlayer({
-  messageId,
-  duration = 15,
-  waveform,
-  isMe = true,
-}: AudioPlayerProps) {
-  const { chatTheme } = useChatTheme();
-  const themeConfig = CHAT_THEMES[chatTheme] ?? CHAT_THEMES.default;
-  const {
-    isPlaying,
-    progress,
-    speed,
-    playAudio,
-    pauseAudio,
-    seekAudio,
-    setPlaybackSpeed,
-  } = useChatAudioPlayback(messageId);
-
-  const togglePlay = useCallback(() => {
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    }
-    if (isPlaying) {
-      pauseAudio(messageId);
-    } else {
-      playAudio(messageId, duration);
-    }
-  }, [isPlaying, pauseAudio, playAudio, messageId, duration]);
-
-  const handleSeek = useCallback(
-    (newProgress: number) => {
-      seekAudio(messageId, newProgress);
-    },
-    [seekAudio, messageId]
-  );
-
-  const cycleSpeed = useCallback(() => {
-    if (Platform.OS !== 'web') {
-      Haptics.selectionAsync();
-    }
-    let nextSpeed = 1.0;
-    if (speed === 1.0) nextSpeed = 1.5;
-    else if (speed === 1.5) nextSpeed = 2.0;
-    else nextSpeed = 1.0;
-    setPlaybackSpeed(nextSpeed);
-  }, [speed, setPlaybackSpeed]);
-
-  const currentSeconds = progress * duration;
-  const timeDisplay = isPlaying
-    ? `${formatSeconds(currentSeconds)} / ${formatSeconds(duration)}`
-    : formatSeconds(duration);
-
-  return (
-    <View style={styles.container}>
-      {/* Play/Pause Button */}
-      <TouchableOpacity
-        activeOpacity={0.8}
-        onPress={togglePlay}
-        style={[styles.playBtn, isMe ? styles.playBtnMe : [styles.playBtnOther, { backgroundColor: themeConfig.accentHex }]]}
-      >
-        {isPlaying ? (
-          <Pause size={18} color="#ffffff" fill="#ffffff" />
-        ) : (
-          <Play size={18} color="#ffffff" fill="#ffffff" style={{ marginLeft: 2 }} />
-        )}
-      </TouchableOpacity>
-
-      {/* Waveform Scrubber & Time */}
-      <View style={styles.centerSection}>
-        <Waveform
-          waveform={waveform}
-          progress={progress}
-          isMe={isMe}
-          onSeek={handleSeek}
-          barCount={26}
-          height={28}
-          activeColor={isMe ? '#ffffff' : themeConfig.accentHex}
-        />
-        <View style={styles.timeRow}>
-          <Text
-            style={[
-              styles.timeText,
-              { color: isMe ? 'rgba(255, 255, 255, 0.7)' : 'rgba(148, 163, 184, 0.9)' },
-            ]}
-          >
-            {timeDisplay}
-          </Text>
-        </View>
-      </View>
-
-      {/* Variable Speed Pill Button (1.0x -> 1.5x -> 2.0x with pitch preservation) */}
-      <TouchableOpacity
-        activeOpacity={0.7}
-        onPress={cycleSpeed}
-        style={[
-          styles.speedBtn,
-          isMe ? styles.speedBtnMe : [styles.speedBtnOther, { borderColor: themeConfig.accentHex + '4D' }],
-        ]}
-      >
-        <Text style={[styles.speedText, isMe ? styles.speedTextMe : { color: themeConfig.accentHex }]}>
-          {speed.toFixed(1)}x
-        </Text>
-      </TouchableOpacity>
-    </View>
-  );
+export const AudioPlayer = React.memo(function AudioPlayer(props:Props) {
+  const active = useChatStore(s => s.activeAudioMessageId === props.messageId);
+  const { colors } = useTheme();
+  const { t } = useI18n();
+  const color = props.isMe ? colors.white : colors.textPrimary;
+  if (active && props.url) return <Playback key={props.url} url={props.url} color={color}/>;
+  return <Pressable style={styles.row} accessibilityLabel={t('chat.play')} disabled={!props.url}
+    onPress={() => useChatStore.setState({activeAudioMessageId:props.messageId})}>
+    <Play color={color} size={20}/>
+    <View style={[styles.track,{backgroundColor:color,opacity:0.35}]}/>
+    <Text style={{color}}>{props.duration ? clock(props.duration) : t('chat.play')}</Text>
+  </Pressable>;
 });
 
+function Playback({url,color}:{url:string;color:string}) {
+  const player = useAudioPlayer(url,{updateInterval:250});
+  const status = useAudioPlayerStatus(player);
+  const [speed, setSpeed] = useState(1);
+  const {t} = useI18n();
+  const [width, measure] = useState(0);
+  React.useEffect(() => {
+    if (status.isLoaded) player.play();
+  },[player,status.isLoaded]);
+  const toggle = async () => {
+    if (status.playing) return player.pause();
+    if (status.duration && status.currentTime >= status.duration - 0.1) await player.seekTo(0);
+    player.play();
+  };
+  return <View style={styles.row}>
+    <Pressable accessibilityLabel={t(status.playing?'chat.pause':'chat.play')} hitSlop={6} onPress={toggle}>
+      {status.playing ? <Pause color={color} size={20}/> : <Play color={color} size={20}/>}
+    </Pressable>
+    <Pressable style={[styles.track,{backgroundColor:color}]} hitSlop={8} onLayout={e => measure(e.nativeEvent.layout.width)}
+      onPress={e => { if(width) void player.seekTo(status.duration*Math.max(0,Math.min(1,e.nativeEvent.locationX/width))); }}>
+      <View style={[styles.cursor,{backgroundColor:color,left:status.duration ? Math.min(width,status.currentTime/status.duration*width) : 0}]}/>
+    </Pressable>
+    <Text style={{color}}>{clock(status.currentTime || 0)}</Text>
+    <Pressable hitSlop={5} onPress={() => {const next = speed===2?1:speed+0.5;player.setPlaybackRate(next);setSpeed(next);}}>
+      <Text style={{color}}>{speed}×</Text>
+    </Pressable>
+  </View>;
+}
 const styles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-    gap: 10,
-    minWidth: 230,
-  },
-  playBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  playBtnMe: {
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-  },
-  playBtnOther: {
-    backgroundColor: '#0284c7',
-  },
-  centerSection: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  timeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 2,
-  },
-  timeText: {
-    fontSize: 11,
-    fontVariant: ['tabular-nums'],
-    letterSpacing: -0.2,
-  },
-  speedBtn: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  speedBtnMe: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  speedBtnOther: {
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
-  },
-  speedText: {
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  speedTextMe: {
-    color: '#ffffff',
-  },
-  speedTextOther: {
-    color: '#38bdf8',
-  },
+  row:{flexDirection:'row',alignItems:'center',gap:spacing.sm,minHeight:40,width:190,maxWidth:'100%'},
+  track:{flex:1,height:2}, cursor:{position:'absolute',top:-4,width:10,height:10,borderRadius:5},
 });

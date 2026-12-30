@@ -29,7 +29,6 @@ export default function SettingsIndexRoute() {
         onOpenPrivacy={() => router.push('/settings/privacy')}
         onOpenSecurity={() => router.push('/settings/security')}
         onOpenNotifications={openNotifications}
-        onOpenLocation={() => router.push('/settings/location')}
         onOpenChatTheme={() => router.push('/settings/chat-theme')}
         onOpenOnboarding={() => router.push('/onboarding')}
         onSignOut={handleSignOut}

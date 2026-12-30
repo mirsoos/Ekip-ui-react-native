@@ -320,6 +320,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const trimmed = query.trim().toLowerCase();
     if (!trimmed) {
       set({
+        highlightedMessageId: null,
         searchState: {
           query: '',
           isActive: false,
@@ -583,7 +584,28 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   setActiveConversation: (conversationId: string | null) => {
-    set({ activeConversationId: conversationId });
+    set(state => {
+      const previous = state.activeConversationId;
+      const ids = previous ? state.conversationMessageIds[previous] : undefined;
+      if (!previous || previous === conversationId || !ids?.length || state.isLoadingHistory[previous]) {
+        return { activeConversationId: conversationId };
+      }
+      // Release reloadable history. Keep pending sends, local content and pins.
+      const messages = { ...state.messages };
+      const retained = ids.filter((id,index) => {
+        const msg = messages[id];
+        if (!msg) return false;
+        if ((index < 12 && !msg.attachments?.length) || msg.isOptimistic || msg.isPinned || msg.poll || Object.keys(msg.reactions ?? {}).length || ['QUEUED', 'SENDING', 'FAILED'].includes(msg.status)) return true;
+        delete messages[id];
+        return false;
+      });
+      return {
+        activeConversationId: conversationId, messages,
+        conversationMessageIds: { ...state.conversationMessageIds, [previous]: retained },
+        loadedConversations: { ...state.loadedConversations, [previous]: false },
+        historyCursorMap: { ...state.historyCursorMap, [previous]: undefined },
+      };
+    });
   },
 
   setReplyingTo: (message: Message | null) => {
@@ -631,7 +653,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     options?: SendMessageOptions
   ): Promise<string> => {
     const requestSessionVersion = chatSessionVersion;
-    if (!get().isOnline) {
+    if (!get().isOnline && !options?.poll) {
       return get().enqueueOutboxMessage(conversationId, text, attachments, replyTo, author, options);
     }
 
@@ -686,6 +708,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
         replyingTo: null, // Clear reply after sending
       };
     });
+
+    if (options?.poll) {
+      // Poll votes live in this session until the backend supports polls.
+      set(state => ({messages: {...state.messages, [tempId]: {
+        ...optimisticMessage, status: 'SENT', isOptimistic: false, metadata: { localPoll: true },
+      }}}));
+      return tempId;
+    }
 
     // Dispatch through the backend gRPC messaging API and reflect the server result.
     void serializeConversationSend(sendUserId, conversationId, async () => {
@@ -759,9 +789,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const current = state.messages[tempId];
           if (!current) return state;
 
-          const updatedIds = (state.conversationMessageIds[conversationId] || []).map((id) =>
+          const updatedIds = [...new Set((state.conversationMessageIds[conversationId] || []).map(id =>
             id === tempId ? serverId : id
-          );
+          ))];
 
           const newMessages = { ...state.messages };
           delete newMessages[tempId];
@@ -1241,6 +1271,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const activeAuthor = author || get().currentUser || CURRENT_USER;
     for (const targetConvId of targetConversationIds) {
       for (const msg of messagesToForward) {
+        if (msg.poll || get().currentUser?.id !== activeAuthor.id) continue;
         await get().sendMessage(
           targetConvId,
           msg.text,
@@ -1477,43 +1508,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   loadConversationMessages: async (conversationId: string, currentUserId: string): Promise<void> => {
-    if (!conversationId) return;
-    const requestSessionVersion = chatSessionVersion;
-    if (get().loadedConversations[conversationId]) return;
-    set((s) => ({
-      isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: true },
-    }));
-    try {
-      const res = await fetchConversationMessagePage(currentUserId, {
-        conversationId,
-        currentUserId,
-        pageSize: 30,
-      });
-      if (requestSessionVersion !== chatSessionVersion) return;
-      // Backend returns messages oldest-first; the chat UI stores newest-first.
-      const ordered = [...res.items].sort((a, b) => b.createdAt - a.createdAt);
-      const newMessages = { ...get().messages };
-      const ids: string[] = [];
-      ordered.forEach((msg) => {
-        newMessages[msg.id] = msg;
-        ids.push(msg.id);
-      });
-      set((s) => ({
-        messages: newMessages,
-        conversationMessageIds: {
-          ...s.conversationMessageIds,
-          [conversationId]: ids,
-        },
-        historyCursorMap: { ...s.historyCursorMap, [conversationId]: res.nextCursor },
-        hasMoreHistory: { ...s.hasMoreHistory, [conversationId]: res.hasMore },
-        hasMoreNewer: { ...s.hasMoreNewer, [conversationId]: false },
-        loadedConversations: { ...s.loadedConversations, [conversationId]: true },
-      }));
-    } finally {
-      if (requestSessionVersion === chatSessionVersion) {
-        set((s) => ({ isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: false } }));
-      }
-    }
+    if (!conversationId || get().loadedConversations[conversationId]) return;
+    await get().refreshConversationMessages(conversationId, currentUserId);
   },
 
   refreshConversationMessages: async (conversationId: string, currentUserId: string): Promise<void> => {
@@ -1526,17 +1522,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const ordered = [...res.items].sort((a, b) => b.createdAt - a.createdAt);
       set((state) => {
         const messages = { ...state.messages };
-        ordered.forEach((message) => { messages[message.id] = message; });
+        ordered.forEach(message => {
+          const old = state.messages[message.id];
+          messages[message.id] = old ? {
+            ...message,
+            reactions: old.reactions ?? message.reactions,
+            isPinned: old.isPinned ?? message.isPinned,
+            forwardedFrom: old.forwardedFrom ?? message.forwardedFrom,
+          } : message;
+        });
         const existingIds = state.conversationMessageIds[conversationId] || [];
-        const latestIds = ordered.map((message) => message.id);
+        const latestIds = new Set(ordered.map((message) => message.id));
+        const retained = existingIds.filter(id => !latestIds.has(id));
+        const keepCursor = !!state.loadedConversations[conversationId] && retained.some(id =>
+          messages[id]?.createdAt < (ordered.at(-1)?.createdAt ?? 0)
+        ) && ordered.some(message => state.messages[message.id]);
+        const merged = [...latestIds, ...retained].sort((a, b) => (messages[b]?.createdAt ?? 0) - (messages[a]?.createdAt ?? 0));
         return {
           messages,
           conversationMessageIds: {
             ...state.conversationMessageIds,
-            [conversationId]: [...latestIds, ...existingIds.filter((id) => !latestIds.includes(id))],
+            [conversationId]: merged,
           },
-          historyCursorMap: { ...state.historyCursorMap, [conversationId]: res.nextCursor },
-          hasMoreHistory: { ...state.hasMoreHistory, [conversationId]: res.hasMore },
+          historyCursorMap: keepCursor ? state.historyCursorMap : { ...state.historyCursorMap, [conversationId]: res.nextCursor },
+          hasMoreHistory: keepCursor ? state.hasMoreHistory : { ...state.hasMoreHistory, [conversationId]: res.hasMore },
           loadedConversations: { ...state.loadedConversations, [conversationId]: true },
         };
       });
@@ -1573,13 +1582,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const newMessages = { ...get().messages };
       const newIds: string[] = [];
       ordered.forEach((msg) => {
-        newMessages[msg.id] = msg;
+        newMessages[msg.id] ??= msg;
         newIds.push(msg.id);
       });
 
       set((s) => {
         const existingIds = s.conversationMessageIds[conversationId] || [];
-        const filteredNew = newIds.filter((id) => !existingIds.includes(id));
+        const known = new Set(existingIds);
+        const filteredNew = [...new Set(newIds)].filter(id => !known.has(id));
         return {
           messages: newMessages,
           conversationMessageIds: {
@@ -1588,7 +1598,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           },
           historyCursorMap: { ...s.historyCursorMap, [conversationId]: res.nextCursor },
           isLoadingHistory: { ...s.isLoadingHistory, [conversationId]: false },
-          hasMoreHistory: { ...s.hasMoreHistory, [conversationId]: res.hasMore },
+          hasMoreHistory: { ...s.hasMoreHistory, [conversationId]: res.hasMore && !!res.nextCursor && res.nextCursor !== cursor },
         };
       });
 
@@ -1904,16 +1914,10 @@ export const useChatCustomBackgroundUri = (): string | null => {
   return useChatStore((state) => state.customBackgroundUri);
 };
 
-export const useIsMessageSearchMatching = (messageId: string): boolean => {
-  return useChatStore(
-    (state) =>
-      Boolean(
-        state.searchState.isActive &&
-        state.searchState.query &&
-        state.searchState.matchingMessageIds.includes(messageId)
-      )
-  );
-};
+// Only the active result needs a rich highlighted text tree.
+export const useIsMessageSearchMatching = (messageId: string): boolean =>
+  useChatStore(({searchState}) => searchState.isActive &&
+    searchState.matchingMessageIds[searchState.currentIndex] === messageId);
 
 export const useChatSearchQuery = (): string => {
   return useChatStore((state) => state.searchState.query);
@@ -1923,9 +1927,20 @@ export const useIsMessageHighlighted = (messageId: string): boolean => {
   return useChatStore((state) => state.highlightedMessageId === messageId);
 };
 
+const unreadCounts = new WeakMap<ChatState['messages'], WeakMap<string[], Map<string, number>>>();
+
 export const useChatUnreadCount = (conversationId: string, currentUserId: string = 'me'): number => {
   return useChatStore((state) => {
-    const ids = state.conversationMessageIds[conversationId] || [];
+    const ids = state.conversationMessageIds[conversationId];
+    if (!ids?.length) return 0;
+    let byList = unreadCounts.get(state.messages);
+    if (!byList) {
+      byList = new WeakMap();
+      unreadCounts.set(state.messages,byList);
+    }
+    const byViewer = byList.get(ids) ?? new Map<string, number>();
+    const cached = byViewer.get(currentUserId);
+    if (cached !== undefined) return cached;
     let count = 0;
     for (const id of ids) {
       const msg = state.messages[id];
@@ -1933,6 +1948,8 @@ export const useChatUnreadCount = (conversationId: string, currentUserId: string
         count++;
       }
     }
+    byViewer.set(currentUserId,count);
+    byList.set(ids,byViewer);
     return count;
   });
 };

@@ -1,3 +1,4 @@
+import { animationDurations } from '@/src/lib/animations';
 import React, { useCallback, useEffect } from 'react';
 import {
   View,
@@ -11,6 +12,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Check } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Animated, {
+  FadeInDown,
   useSharedValue,
   useAnimatedStyle,
   withSequence,
@@ -58,7 +60,13 @@ const HighlightPulseOverlay = React.memo(function HighlightPulseOverlay() {
   );
 });
 
+// Mouse-only browsers use the context menu. Keep the gesture recognizer on touch devices.
+const SwipeWrapper = Platform.OS === 'web' && typeof navigator !== 'undefined' && !navigator.maxTouchPoints
+  ? ({children}: React.ComponentProps<typeof SwipeToReplyContainer>) => <>{children}</>
+  : SwipeToReplyContainer;
+
 export interface MessageBubbleProps {
+  grouped?: boolean;
   message: Message;
   currentUserId?: string;
   isGroupChat?: boolean;
@@ -76,47 +84,9 @@ export interface MessageBubbleProps {
   onToggleSelect?: (messageId: string) => void;
 }
 
-function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): boolean {
-  if (prev.message.id !== next.message.id) return false;
-  if (prev.message.status !== next.message.status) return false;
-  if (prev.message.updatedAt !== next.message.updatedAt) return false;
-  if (prev.message.text !== next.message.text) return false;
-  if (prev.currentUserId !== next.currentUserId) return false;
-  if (prev.isGroupChat !== next.isGroupChat) return false;
-  if (prev.isSelected !== next.isSelected) return false;
-  if (prev.isSelectionMode !== next.isSelectionMode) return false;
-  if (prev.isSelectedInSelection !== next.isSelectedInSelection) return false;
-  if (prev.themeConfig !== next.themeConfig) return false;
-  if (prev.colors !== next.colors) return false;
-  if (prev.message.error !== next.message.error) return false;
-  if (prev.message.attachments !== next.message.attachments) return false;
-  if (prev.message.isPinned !== next.message.isPinned) return false;
-  if (prev.message.isEdited !== next.message.isEdited) return false;
-  if (prev.message.poll !== next.message.poll) return false;
-  if (prev.message.forwardedFrom !== next.message.forwardedFrom) return false;
-
-  const prevReactions = prev.message.reactions;
-  const nextReactions = next.message.reactions;
-  if (prevReactions !== nextReactions) {
-    if (!prevReactions || !nextReactions) return false;
-    const prevKeys = Object.keys(prevReactions);
-    const nextKeys = Object.keys(nextReactions);
-    if (prevKeys.length !== nextKeys.length) return false;
-    for (const key of prevKeys) {
-      const prevUsers = prevReactions[key] || [];
-      const nextUsers = nextReactions[key] || [];
-      if (prevUsers.length !== nextUsers.length) return false;
-      const prevHasMe = prevUsers.includes(prev.currentUserId || 'me');
-      const nextHasMe = nextUsers.includes(next.currentUserId || 'me');
-      if (prevHasMe !== nextHasMe) return false;
-    }
-  }
-
-  return true;
-}
-
 export const MessageBubble = React.memo(function MessageBubble({
   message,
+  grouped = false,
   currentUserId = 'me',
   isGroupChat = false,
   isSelected = false,
@@ -137,7 +107,6 @@ export const MessageBubble = React.memo(function MessageBubble({
   // Targeted Quote-Jumping & Search Highlight Pulse (mounts Animated.View only when highlighted)
   const isHighlighted = useIsMessageHighlighted(message.id);
 
-  const bubbleRef = React.useRef<any>(null);
 
   const handleLongPress = useCallback(() => {
     if (isSelectionMode) {
@@ -152,16 +121,19 @@ export const MessageBubble = React.memo(function MessageBubble({
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }
-    if (bubbleRef.current && typeof bubbleRef.current.measureInWindow === 'function') {
-      bubbleRef.current.measureInWindow((x: number, y: number, width: number, height: number) => {
-        onLongPress(message, { x, y, width, height });
-      });
-    } else {
-      onLongPress(message);
-    }
+    onLongPress(message);
   }, [message, onLongPress, isSelectionMode, onToggleSelect]);
 
+  const lastTap = React.useRef<{ id: string; at: number } | null>(null);
   const handlePress = useCallback(() => {
+    if (!isSelectionMode) {
+      const now = Date.now();
+      if (lastTap.current?.id === message.id && now - lastTap.current.at < 290) {
+        lastTap.current = null;
+        onToggleReaction?.(message.id, '❤️');
+      } else lastTap.current = { id: message.id, at: now };
+      return;
+    }
     if (isSelectionMode) {
       if (Platform.OS !== 'web') {
         try {
@@ -170,7 +142,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       }
       onToggleSelect?.(message.id);
     }
-  }, [isSelectionMode, onToggleSelect, message.id]);
+  }, [isSelectionMode, onToggleSelect, message.id, onToggleReaction]);
 
   const handleRetry = useCallback(() => {
     onRetry(message.id);
@@ -193,10 +165,11 @@ export const MessageBubble = React.memo(function MessageBubble({
   }, [message.reactions]);
 
   return (
-    <SwipeToReplyContainer message={message} onReply={onReply} enabled={!isSelectionMode}>
+    <SwipeWrapper message={message} onReply={onReply} enabled={!isSelectionMode}>
       <View
         style={[
           styles.rowContainer,
+          grouped && styles.grouped,
           isMe ? styles.rowMe : styles.rowOther,
           isSelected && styles.elevatedRow,
           isSelectedInSelection && styles.rowSelectedInSelection,
@@ -224,7 +197,7 @@ export const MessageBubble = React.memo(function MessageBubble({
         {/* Partner Avatar for Group Chats */}
         {!isMe && isGroupChat && (
           <View style={styles.avatarContainer}>
-            {message.sender.avatarUrl ? (
+            {grouped ? <View style={styles.avatarImage}/> : message.sender.avatarUrl ? (
               <Image
                 source={{ uri: message.sender.avatarUrl }}
                 style={styles.avatarImage}
@@ -245,20 +218,25 @@ export const MessageBubble = React.memo(function MessageBubble({
         {/* Message Bubble Content */}
         <View style={styles.bubbleCol}>
           {/* Sender Name in Group Chat */}
-          {!isMe && isGroupChat && (
+          {!isMe && isGroupChat && !grouped && (
             <Text style={[styles.groupSenderName, { color: themeConfig.accentHex }]} numberOfLines={1}>
               {message.sender.name}
             </Text>
           )}
 
-          <View ref={bubbleRef} style={isSelected ? styles.bubbleFocused : undefined}>
+          <Animated.View entering={message.isOptimistic ? FadeInDown.duration(animationDurations.cardHover) : undefined} style={isSelected ? styles.bubbleFocused : undefined}>
             <Pressable
+              {...(Platform.OS === 'web' ? {onContextMenu:(e:{preventDefault:()=>void}) => {
+                e.preventDefault();
+                handleLongPress();
+              }} : {})}
               onPress={handlePress}
               onLongPress={handleLongPress}
               delayLongPress={300}
               style={[
                 styles.bubbleBase,
                 isMe ? styles.bubbleMe : styles.bubbleOther,
+                grouped && (isMe ? styles.joinMe : styles.joinOther),
                 isSelected && styles.bubbleSelectedElevation,
                 !isMe && {
                   backgroundColor: themeConfig.theirBubbleBg,
@@ -325,7 +303,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                 </View>
               )}
             </Pressable>
-          </View>
+          </Animated.View>
 
           {/* Emoji Reaction Badges Pill Row */}
           {reactionEntries.length > 0 && (
@@ -352,11 +330,12 @@ export const MessageBubble = React.memo(function MessageBubble({
           )}
         </View>
       </View>
-    </SwipeToReplyContainer>
+    </SwipeWrapper>
   );
-}, arePropsEqual);
+});
 
 const styles = StyleSheet.create({
+  grouped: { paddingTop: 0 },
   rowContainer: {
     width: '100%',
     paddingHorizontal: 12,
@@ -426,21 +405,10 @@ const styles = StyleSheet.create({
     marginLeft: 6,
   },
   bubbleBase: {
-    borderRadius: 18,
+    borderRadius: 21,
     overflow: 'hidden',
     position: 'relative',
-    ...Platform.select({
-      web: {
-        boxShadow: '0 1px 2px rgba(0, 0, 0, 0.2)',
-      },
-      default: {
-        shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.2,
-        shadowRadius: 1.5,
-        elevation: 1,
-      },
-    }),
+
   },
   bubbleFocused: {
     transform: [{ scale: 1.02 }],
@@ -460,6 +428,8 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  joinMe: { borderTopRightRadius: 6 },
+  joinOther: { borderTopLeftRadius: 6 },
   bubbleMe: {
     borderBottomRightRadius: 4,
   },

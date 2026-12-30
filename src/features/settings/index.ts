@@ -8,5 +8,4 @@ export * from './screens/SecurityScreen';
 export * from './screens/VerificationScreen';
 export * from './screens/PlansScreen';
 export * from './screens/PersonalInfoScreen';
-export * from './screens/LocationScreen';
 export * from './screens/ChatThemeScreen';
