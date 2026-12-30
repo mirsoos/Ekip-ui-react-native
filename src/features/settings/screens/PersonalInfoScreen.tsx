@@ -25,8 +25,9 @@ import { useUserMutations } from '@/src/features/auth/services/userMutations';
 import type { ProfileDetailsPayload } from '@/src/features/profile/services/profileService';
 import { ProfileMediaEditor, saveProfileMedia, type MediaEdits } from '../components/ProfileMediaEditor';
 import { WebDateInput } from '../components/WebDateInput';
+import { InterestChoice } from '../components/InterestChoice';
 import { GlassButton, GlassCard, GlassInput } from '@/src/components/glass';
-import { Icon } from '@/src/lib/icons';
+import { Icon, type IconName } from '@/src/lib/icons';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { allInterests } from '@/src/lib/demoData';
 import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
@@ -37,6 +38,29 @@ import { parseGrpcError } from '@/src/services/grpc';
 import { CityPickerSheet, type SelectedCity } from '@/src/features/auth/components/CityPickerSheet';
 import { locationService } from '@/src/services/location/locationService';
 import type { Gender } from '@/src/types/database';
+
+const interestIcons: Record<string, IconName> = {
+  'کافه‌گردی': 'Coffee',
+  'بوردگیم': 'Gamepad2',
+  'کوهنوردی': 'MapPinned',
+  'عکاسی': 'Camera',
+  'سینما و فیلم': 'Video',
+  'مافیا': 'Users',
+  'اتاق فرار': 'Lock',
+  'ورزش و فیتنس': 'Dumbbell',
+  'دویدن': 'Activity',
+  'دوچرخه‌سواری': 'Route',
+  'کمپینگ و سفر': 'Plane',
+  'موسیقی و کنسرت': 'Music',
+  'برنامه‌نویسی و تک': 'Layers',
+  'کتاب‌خوانی': 'BookOpen',
+  'طراحی و هنر': 'Palette',
+  'زبان انگلیسی': 'Globe',
+  'پادکست': 'Radio',
+  'غذا و رستوران‌گردی': 'Utensils',
+  'پدل و تنیس': 'CircleDot',
+  'توسعه فردی': 'TrendingUp',
+};
 
 export function PersonalInfoScreenComponent({
   onBack,
@@ -67,6 +91,7 @@ export function PersonalInfoScreenComponent({
   const [city, setCity] = useState(me.city ?? '');
   const [cityId, setCityId] = useState<string | null>(me.city_id ?? null);
   const [showCityPicker, setShowCityPicker] = useState(false);
+  const [interestSearch, setInterestSearch] = useState('');
   const [bio, setBio] = useState(me.bio ?? '');
   const [birth, setBirth] = useState(me.birth_date ?? '');
   const [birthDraft, setBirthDraft] = useState<Date | null>(null);
@@ -99,9 +124,16 @@ export function PersonalInfoScreenComponent({
 
   const toggleInterest = useCallback((tag: string) => {
     setInterests((prev) =>
-      prev.includes(tag) ? prev.filter((item) => item !== tag) : prev.length >= 20 ? prev : [...prev, tag]
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : prev.length >= allInterests.length ? prev : [...prev, tag]
     );
   }, []);
+
+  const filteredInterests = useMemo(() => {
+    const query = interestSearch.trim().toLocaleLowerCase(language);
+    return query
+      ? allInterests.filter(interest => interest.toLocaleLowerCase(language).includes(query))
+      : allInterests;
+  }, [interestSearch, language]);
 
   const openBirthPicker = () => {
     Keyboard.dismiss();
@@ -346,17 +378,36 @@ export function PersonalInfoScreenComponent({
           </FormSection>
 
           <FormSection title={t('edit.sectionInterests')} colors={colors} textAlign={textAlign}>
-            <View style={[styles.chipsWrap, { flexDirection: rowDir }]}>
-              {allInterests.map((interest) => {
-                const active = interests.includes(interest);
-                return (
-                  <TouchableOpacity key={interest} activeOpacity={0.8} onPress={() => toggleInterest(interest)}
-                    style={[styles.chip, { backgroundColor: active ? colors.brandPink : colors.glassThinBg, borderColor: active ? colors.brandPink : colors.glassBorder }]}>
-                    <Text style={[styles.chipText, { color: active ? colors.white : colors.textSecondary }]}>{interest}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+            <View style={[styles.interestsSummaryHeader, { flexDirection: rowDir }]}>
+              <Text style={[styles.interestsCount, { color: colors.textSecondary }]}>
+                {t('edit.interestCount', { count: interests.length, total: allInterests.length })}
+              </Text>
             </View>
+            <GlassInput
+              icon="Search"
+              value={interestSearch}
+              onChangeText={setInterestSearch}
+              placeholder={t('edit.searchInterests')}
+              autoCapitalize="none"
+            />
+            {filteredInterests.length ? (
+              <View style={[styles.interestOptions, { flexDirection: rowDir }]}>
+                {filteredInterests.map(interest => (
+                  <InterestChoice
+                    key={interest}
+                    label={interest}
+                    icon={interestIcons[interest]}
+                    selected={interests.includes(interest)}
+                    style={styles.interestOption}
+                    onPress={() => toggleInterest(interest)}
+                  />
+                ))}
+              </View>
+            ) : (
+              <Text style={[styles.interestsNotFound, { color: colors.textSecondary, textAlign }]}>
+                {t('edit.interestsNotFound')}
+              </Text>
+            )}
           </FormSection>
 
           {!onSaveStateChange && (
@@ -592,19 +643,23 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  chipsWrap: {
-    flexDirection: 'row',
+  interestsSummaryHeader: {
+    alignItems: 'center',
+  },
+  interestsCount: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  interestOptions: {
     flexWrap: 'wrap',
     gap: spacing.sm,
   },
-  chip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.md,
-    borderWidth: 1,
+  interestOption: {
+    width: '48%',
   },
-  chipText: {
-    fontSize: 12,
-    fontWeight: '600',
+  interestsNotFound: {
+    width: '100%',
+    paddingVertical: spacing.xl,
+    fontSize: 13,
   },
 });
