@@ -1526,6 +1526,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const old = state.messages[message.id];
           messages[message.id] = old ? {
             ...message,
+            status: old.status === 'READ' ? old.status : message.status,
             reactions: old.reactions ?? message.reactions,
             isPinned: old.isPinned ?? message.isPinned,
             forwardedFrom: old.forwardedFrom ?? message.forwardedFrom,
@@ -1549,6 +1550,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
           loadedConversations: { ...state.loadedConversations, [conversationId]: true },
         };
       });
+      if (get().activeConversationId === conversationId && get().currentUser?.id === currentUserId) {
+        get().markConversationAsRead(conversationId);
+      }
     } finally {
       if (requestSessionVersion === chatSessionVersion) {
         set((state) => ({ isLoadingHistory: { ...state.isLoadingHistory, [conversationId]: false } }));

@@ -185,6 +185,7 @@ export function ActivityScreenComponent({
       pageSize: 50,
     }),
     enabled: Boolean(meId && showRequests && requestsGroupId),
+    staleTime: 0,
   });
   const membersQuery = useQuery({
     ...ekipMembersOptions(meId, { ekipId: membersGroupId ?? '', pageSize: 50 }),
@@ -933,6 +934,7 @@ export function ActivityScreenComponent({
         onClose={closeRequests}
         requests={activeGroupRequests}
         isLoading={isLoadingRequests}
+        errorMessage={requestsQuery.isError ? parseGrpcError(requestsQuery.error, language).message : undefined}
         onAccept={handleAccept}
         onReject={handleReject}
         onOpenProfile={onOpenProfile}

@@ -100,7 +100,7 @@ async function mapMessageDto(dto: ChatMessageItemGrpcDto, currentUserId: string)
     senderId: dto.senderId,
     sender,
     text: dto.contentText ?? '',
-    status: isMine ? 'SENT' : 'READ',
+    status: isMine ? 'SENT' : 'DELIVERED',
     createdAt,
     updatedAt: createdAt,
     attachments: attachments.length > 0 ? attachments : undefined,

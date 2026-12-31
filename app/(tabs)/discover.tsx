@@ -16,6 +16,8 @@ export default function DiscoverRoute() {
   const [search, setSearch] = useState('');
   const discoverRef = useRef<DiscoverScreenHandle>(null);
 
+  if (!me.id) return null;
+
   return (
     <ScreenLayout
       sharedBackground

@@ -12,6 +12,7 @@ export function RequestsModalComponent({
   onClose,
   requests,
   isLoading = false,
+  errorMessage,
   onAccept,
   onReject,
   onOpenProfile,
@@ -20,6 +21,7 @@ export function RequestsModalComponent({
   onClose: () => void;
   requests: GroupRequest[];
   isLoading?: boolean;
+  errorMessage?: string;
   onAccept: (reqId: string, name: string, groupTitle: string) => void;
   onReject: (reqId: string) => void;
   onOpenProfile?: (userId: string) => void;
@@ -42,6 +44,8 @@ export function RequestsModalComponent({
           <View style={{ paddingVertical: 32, alignItems: 'center' }}>
             <ActivityIndicator size="small" color={colors.brandPink} />
           </View>
+        ) : errorMessage ? (
+          <Text accessibilityRole="alert" style={{ color: colors.textPrimary }}>{errorMessage}</Text>
         ) : requests.length === 0 ? (
           <GlassEmpty
             icon="UserCheck"

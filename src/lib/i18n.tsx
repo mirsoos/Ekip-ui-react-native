@@ -293,6 +293,7 @@ export const translations = {
     'profile.noMissions': 'No active challenges',
     'profile.connect': 'Follow',
     'profile.connected': 'Following',
+    'profile.message': 'Message',
     'profile.yearsOld': '{age} yrs',
 
     // Notifications Sheet
@@ -836,6 +837,7 @@ export const translations = {
     'profile.noMissions': 'چالش فعالی وجود ندارد',
     'profile.connect': 'دنبال کردن',
     'profile.connected': 'دنبال شده',
+    'profile.message': 'پیام',
     'profile.yearsOld': '{age} سال',
 
     // Notifications Sheet

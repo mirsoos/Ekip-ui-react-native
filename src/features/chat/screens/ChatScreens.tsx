@@ -141,12 +141,12 @@ export function ChatListScreenComponent({
   const emptyComponent = useMemo(() => {
     if (listIsLoading) {
       return (
-        <>
+        <View>
           <ChatListItemSkeleton />
           <ChatListItemSkeleton />
           <ChatListItemSkeleton />
           <ChatListItemSkeleton />
-        </>
+        </View>
       );
     }
     if (filtered.length === 0) {

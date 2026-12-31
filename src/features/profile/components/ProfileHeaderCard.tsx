@@ -9,6 +9,7 @@ import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import type { Profile } from '@/src/types/database';
 import { ViewerRelationStatusGrpc } from '../services/profileService';
+import { FriendMessageButton } from './FriendMessageButton';
 
 export const ProfileHeaderCard = React.memo(function ProfileHeaderCard({
   profile,
@@ -80,6 +81,7 @@ export const ProfileHeaderCard = React.memo(function ProfileHeaderCard({
               </TouchableOpacity>
             )}
 
+            {isFriend && <FriendMessageButton targetUserId={profile.id} />}
             {onAddFriend && relationStatus !== ViewerRelationStatusGrpc.BLOCKED_BY_TARGET && (
               <GlassButton
                 size="sm"

@@ -19,7 +19,7 @@ export default function ChatConversationRoute() {
   }, [convId, userId]));
 
   if (!convId) return <Redirect href="/(tabs)/chat" />;
-  if (conversationQuery.isLoading) return null;
+  if (!userId || conversationQuery.isPending) return null;
   if (!conv) return <Redirect href="/(tabs)/chat" />;
 
   return (

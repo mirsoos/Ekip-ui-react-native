@@ -109,6 +109,19 @@ export const ekipQueryKeys = {
   savedPrefix: (userId: string) => [...sessionQueryKeys.root(userId), 'BookmarkGrpc', 'GetMySavedEkips'] as const,
 };
 
+export function refreshMembershipQueries(userId: string) {
+  if (!userId) return;
+  for (const prefix of [
+    ekipQueryKeys.myApplicationsPrefix,
+    ekipQueryKeys.applicationsPrefix,
+    ekipQueryKeys.membersPrefix,
+    ekipQueryKeys.detailsPrefix,
+    ekipQueryKeys.userEkipsPrefix,
+  ]) {
+    void queryClient.invalidateQueries({ queryKey: prefix(userId), refetchType: 'active' });
+  }
+}
+
 function options<T>(userId: string, key: readonly unknown[], operation: () => Promise<T>, enabled: boolean) {
   return {
     queryKey: key,

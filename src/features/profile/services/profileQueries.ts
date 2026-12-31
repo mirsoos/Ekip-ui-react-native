@@ -105,6 +105,13 @@ export const profileQueryKeys = {
     }] as const,
 };
 
+export function refreshFriendshipQueries(viewerId: string) {
+  if (!viewerId) return;
+  for (const root of [profileQueryKeys.userProfileRoot, profileQueryKeys.pendingRoot, profileQueryKeys.friendsRoot]) {
+    void queryClient.invalidateQueries({ queryKey: root(viewerId) });
+  }
+}
+
 export const profileQueries = {
   userProfile: (viewerId: string, targetUserId: string) => queryOptions({
     queryKey: profileQueryKeys.userProfile(viewerId, targetUserId),
@@ -203,7 +210,7 @@ export function useUserRelationMutations(viewerId: string) {
           return queryClient.invalidateQueries({ queryKey: profileQueryKeys.pendingDirection(session.userId, FriendRequestDirection.INCOMING) });
         })(),
       ];
-      if (accept) updates.push(invalidateFriends(session, session.userId));
+      if (accept) updates.push(invalidateFriends(session, session.userId), invalidateFriends(session, requesterId));
       await Promise.all(updates);
     },
   });

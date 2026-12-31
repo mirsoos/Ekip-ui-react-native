@@ -20,8 +20,10 @@ import { Loading } from '@/src/features/auth';
 import { useAuthStore } from '@/src/store/authStore';
 import { useNotificationStore } from '@/src/store/notificationStore';
 import { useChatStore } from '@/src/features/chat/store/chatStore';
-import { invalidateConversationList, markConversationReadInCache, receiveRealtimeConversationMessage } from '@/src/features/chat/services/conversationQueries';
+import { invalidateConversationList, receiveRealtimeConversationMessage } from '@/src/features/chat/services/conversationQueries';
 import { mapRealtimeNotification } from '@/src/features/notifications/services/notificationService';
+import { refreshMembershipQueries } from '@/src/features/ekip/services/ekipQueries';
+import { refreshFriendshipQueries } from '@/src/features/profile/services/profileQueries';
 import { startEkipRealtime, stopEkipRealtime, type RealtimeChatMessagePayload } from '@/src/services/ekipRealtime';
 import * as Notifications from 'expo-notifications';
 import { pushTokenService } from '@/src/services/pushTokenService';
@@ -121,6 +123,9 @@ function MainLayout() {
   }, [bootstrapSession]);
 
   const syncRealtimeState = useCallback(async () => {
+    if (!currentUserId) return;
+    refreshMembershipQueries(currentUserId);
+    refreshFriendshipQueries(currentUserId);
     await useNotificationStore.getState().fetchUnreadCount().catch(() => {});
     if (currentUserId && (pathnameRef.current === '/notifications' || useNotificationStore.getState().isSheetOpen)) {
       await queryClient.invalidateQueries({
@@ -131,8 +136,6 @@ function MainLayout() {
     const activeConversationId = useChatStore.getState().activeConversationId;
     if (activeConversationId && currentUserId && pathnameRef.current === `/chat/${activeConversationId}`) {
       await useChatStore.getState().refreshConversationMessages(activeConversationId, currentUserId).catch(() => {});
-      useChatStore.getState().markConversationAsRead(activeConversationId);
-      markConversationReadInCache(currentUserId, activeConversationId);
     }
     if (pathnameRef.current === '/(tabs)/chat' || pathnameRef.current === '/chat') {
       await invalidateConversationList(currentUserId).catch(() => {});
@@ -151,12 +154,6 @@ function MainLayout() {
     if (accepted && active) {
       void useChatStore.getState()
         .refreshConversationMessages(payload.conversationId, currentUserId)
-        .then(() => {
-          if (payload.senderId !== currentUserId) {
-            useChatStore.getState().markConversationAsRead(payload.conversationId);
-            markConversationReadInCache(currentUserId, payload.conversationId);
-          }
-        })
         .catch(() => {});
     }
   }, [currentUserId]);
@@ -179,6 +176,8 @@ function MainLayout() {
       onNotification: (payload: Parameters<typeof mapRealtimeNotification>[0]) => {
         if (!payload?.id || !Number.isFinite(payload.type)) return;
         const notification = mapRealtimeNotification(payload, currentUserId);
+        if (notification.type === 'group_request') refreshMembershipQueries(currentUserId);
+        if (notification.type === 'friend_request') refreshFriendshipQueries(currentUserId);
         const inserted = useNotificationStore.getState().receiveRealtimeNotification(notification);
         if (!inserted) return;
         const message = [payload.title, payload.body].filter(Boolean).join(' — ');
@@ -196,6 +195,12 @@ function MainLayout() {
     };
 
     void startEkipRealtime(handlers);
+    // Two visible browser windows can exchange focus without an AppState change.
+    const onWindowFocus = () => {
+      refreshFriendshipQueries(currentUserId);
+      refreshMembershipQueries(currentUserId);
+    };
+    if (Platform.OS === 'web') window.addEventListener('focus', onWindowFocus);
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void startEkipRealtime(handlers);
@@ -204,6 +209,7 @@ function MainLayout() {
     });
     return () => {
       subscription.remove();
+      if (Platform.OS === 'web') window.removeEventListener('focus', onWindowFocus);
       void stopEkipRealtime();
     };
   }, [currentUserId, handleRealtimeChatMessage, isAuthenticated, router, showToast, syncRealtimeState]);

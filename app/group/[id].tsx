@@ -29,7 +29,7 @@ export default function GroupDetailRoute() {
 
   if (!group) {
     return (
-      <ScreenLayout header={<EkipDetailHeader group={undefined as any} onBack={() => router.back()} />}>
+      <ScreenLayout>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator />
         </View>
