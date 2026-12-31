@@ -39,10 +39,12 @@ export const billingQueryKeys = {
 export const billingQueries = {
   subscriptionPlans: (userId: string) => queryOptions({
     queryKey: billingQueryKeys.subscriptionPlans(userId),
+    enabled: Boolean(userId.trim()),
     queryFn: (): Promise<SubscriptionPlan[]> => withBillingSession(userId, () => billingService.getSubscriptionPlans()),
   }),
   mySubscription: (userId: string) => queryOptions({
     queryKey: billingQueryKeys.mySubscription(userId),
+    enabled: Boolean(userId.trim()),
     queryFn: (): Promise<MySubscription> => withBillingSession(userId, () => billingService.getMySubscription()),
   }),
 };

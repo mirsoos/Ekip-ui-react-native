@@ -16,8 +16,7 @@ export const queryClient = new QueryClient({
 });
 
 const userSessionKey = (userId: string) => {
-  if (!userId.trim()) throw new Error('A non-empty userId is required for session query keys.');
-  return ['session', userId] as const;
+  return ['session', userId.trim() ? userId : null] as const;
 };
 
 export function sessionRpcKey(
@@ -30,7 +29,7 @@ export function sessionRpcKey(
 }
 
 export const sessionQueryKeys = {
-  root: (userId?: string) => userId ? userSessionKey(userId) : ['session'] as const,
+  root: (userId?: string) => userId === undefined ? ['session'] as const : userSessionKey(userId),
 };
 
 export const queryKeys = {

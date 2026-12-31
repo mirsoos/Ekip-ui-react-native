@@ -6,7 +6,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  TextInput,
   BackHandler,
   Platform,
 } from 'react-native';
@@ -18,9 +17,11 @@ import {
   GlassButton,
   GlassAvatar,
   GlassBadgeIcon,
+  GlassInput,
 } from '@/src/components/glass';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { GlassSheet } from '@/src/components/common';
+import { FormField } from '@/src/components/common/FormLayout';
 import { getIcon } from '@/src/lib/icons';
 import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
@@ -53,6 +54,12 @@ const Award = getIcon('Award');
 const Zap = getIcon('Zap');
 const Smartphone = getIcon('Smartphone');
 const Mail = getIcon('Mail');
+const FACE_STATUS = {
+  PENDING: 1,
+  APPROVED: 2,
+  REJECTED: 3,
+  FAILED: 4,
+} as const;
 
 export function VerificationScreen({ onBack }: VerificationScreenProps) {
   const insets = useSafeAreaInsets();
@@ -76,6 +83,13 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
   const isIdentityVerified = identityVerifiedOverride ?? accountOverview?.isNationalIdVerified ?? Boolean(me.is_identity_verified);
   const faceAttemptStatus = faceAttemptStatusOverride ?? faceStatus?.latestAttempt?.status ?? null;
   const faceFailureReason = faceStatus?.latestAttempt?.failureReason ?? null;
+  const statusColor = isVerified
+    ? colors.brandGreen
+    : faceAttemptStatus === FACE_STATUS.PENDING
+      ? colors.brandAmber
+      : faceAttemptStatus === FACE_STATUS.REJECTED || faceAttemptStatus === FACE_STATUS.FAILED
+        ? colors.danger
+        : colors.brandPink;
   const [isFaceBusy, setIsFaceBusy] = useState(false);
 
   const [showDocModal, setShowDocModal] = useState(false);
@@ -92,13 +106,6 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
   const [faceScanStep, setFaceScanStep] = useState<'idle' | 'scanning' | 'smiling' | 'success'>('idle');
   const [docScanning, setDocScanning] = useState(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  const FACE_STATUS = {
-    PENDING: 1,
-    APPROVED: 2,
-    REJECTED: 3,
-    FAILED: 4,
-  } as const;
 
   const refreshFaceStatus = useCallback(async () => {
     try {
@@ -301,12 +308,12 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
               {
                 flexDirection: rowDir,
                 backgroundColor: colors.glassPillBg,
-                borderColor: colors.glassBorderActive,
+                borderColor: statusColor,
               },
             ]}
           >
-            <View style={[styles.dot, { backgroundColor: colors.brandPink }]} />
-            <Text style={[styles.statusText, { color: colors.brandPink }]}>
+            <View style={[styles.dot, { backgroundColor: statusColor }]} />
+            <Text style={[styles.statusText, { color: statusColor }]}>
               {isVerified
                 ? t('verification.statusVerified')
                 : faceAttemptStatus === FACE_STATUS.PENDING
@@ -318,50 +325,12 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             </Text>
           </View>
 
-          <View
-            style={[
-              styles.heroStatsRow,
-              { flexDirection: rowDir, borderTopColor: colors.divider },
-            ]}
-          >
-            <View style={styles.statBox}>
-              <Text style={[styles.statVal, { color: colors.textPrimary }]}>
-                —
-              </Text>
-              <Text style={[styles.statLbl, { color: colors.textTertiary }]}>
-                {t('verification.trustScoreUnavailable')}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.statBox,
-                styles.statBoxBorder,
-                { borderColor: colors.divider },
-              ]}
-            >
-              <Text style={[styles.statVal, { color: colors.textPrimary }]}>
-                —
-              </Text>
-              <Text style={[styles.statLbl, { color: colors.textTertiary }]}>
-                {t('verification.trustLevelUnavailable')}
-              </Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={[styles.statVal, { color: colors.textPrimary }]}>
-                {t(isVerified ? 'verification.verified' : 'verification.notVerified')}
-              </Text>
-              <Text style={[styles.statLbl, { color: colors.textTertiary }]}>
-                {t('verification.accountStatus')}
-              </Text>
-            </View>
-          </View>
         </GlassCard>
 
-        {/* Verification Checkpoints */}
-        <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
-          {t('verification.sectionMethods')}
-        </Text>
-
+        <View style={styles.sectionGroup}>
+          <Text style={[styles.sectionHeading, { color: colors.textSecondary, textAlign }]}>
+            {t('verification.sectionMethods')}
+          </Text>
         <GlassCard style={styles.cardItem}>
           <View style={[styles.itemRow, { flexDirection: rowDir }]}>
             <View style={[styles.iconBox, { backgroundColor: colors.glassPillBg }]}>
@@ -450,11 +419,12 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             </View>
           </View>
         </GlassCard>
+        </View>
 
-        {/* Benefits Section */}
-        <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
-          {t('verification.benefitsTitle')}
-        </Text>
+        <View style={styles.sectionGroup}>
+          <Text style={[styles.sectionHeading, { color: colors.textSecondary, textAlign }]}>
+            {t('verification.benefitsTitle')}
+          </Text>
         <GlassCard style={styles.cardItem}>
           <View style={[styles.perkRow, { flexDirection: rowDir }]}>
             <Award size={18} color={colors.brandPink} />
@@ -475,6 +445,7 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
             </Text>
           </View>
         </GlassCard>
+        </View>
 
         {/* Manual override / toggle action */}
         <View style={{ marginTop: spacing.xl }}>
@@ -497,62 +468,23 @@ export function VerificationScreen({ onBack }: VerificationScreenProps) {
         title={t('verification.documentSheetTitle')}
       >
         <View style={{ paddingVertical: spacing.sm }}>
-          <Text style={[styles.label, { color: colors.textSecondary, textAlign }]}>
-            {t('verification.documentType')}
-          </Text>
-          <View style={{ marginTop: spacing.sm }}>
+          <FormField colors={colors} textAlign={textAlign} label={t('verification.documentType')}>
             <TactileSegmented
               options={docOptions}
               value={selectedDocType}
               onChange={(v) => setSelectedDocType(v as DocumentType)}
             />
-          </View>
+          </FormField>
 
-          <Text
-            style={[
-              styles.label,
-              { marginTop: spacing.lg, color: colors.textSecondary, textAlign },
-            ]}
-          >
-            {t('verification.documentNumber')}
-          </Text>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.glassInputBg,
-                borderColor: colors.glassBorder,
-                color: colors.textPrimary,
-                textAlign,
-              },
-            ]}
-            value={docDetails.docNumber}
-            onChangeText={(txt) => setDocDetails((prev) => ({ ...prev, docNumber: txt }))}
-            placeholderTextColor={colors.textTertiary}
-          />
+          <FormField colors={colors} textAlign={textAlign} label={t('verification.documentNumber')}>
+            <GlassInput value={docDetails.docNumber}
+              onChangeText={(txt) => setDocDetails((prev) => ({ ...prev, docNumber: txt }))} />
+          </FormField>
 
-          <Text
-            style={[
-              styles.label,
-              { marginTop: spacing.lg, color: colors.textSecondary, textAlign },
-            ]}
-          >
-            {t('verification.issuingCountry')}
-          </Text>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.glassInputBg,
-                borderColor: colors.glassBorder,
-                color: colors.textPrimary,
-                textAlign,
-              },
-            ]}
-            value={docDetails.country}
-            onChangeText={(txt) => setDocDetails((prev) => ({ ...prev, country: txt }))}
-            placeholderTextColor={colors.textTertiary}
-          />
+          <FormField colors={colors} textAlign={textAlign} label={t('verification.issuingCountry')}>
+            <GlassInput value={docDetails.country}
+              onChangeText={(txt) => setDocDetails((prev) => ({ ...prev, country: txt }))} />
+          </FormField>
 
           <View style={{ marginTop: spacing.xxl }}>
             <GlassButton
@@ -663,34 +595,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
-  heroStatsRow: {
-    ...sharedStyles.row,
-    width: '100%',
-    marginTop: spacing.xl,
-    paddingTop: spacing.lg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  statBox: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  statBoxBorder: {
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderRightWidth: StyleSheet.hairlineWidth,
-  },
-  statVal: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  statLbl: {
-    fontSize: 10,
-    marginTop: spacing.xxs,
+  sectionGroup: {
+    marginTop: spacing.xxl,
   },
   sectionHeading: {
-    fontSize: 11,
+    fontSize: 15,
     fontWeight: '700',
-    letterSpacing: 1,
-    marginTop: spacing.xxl,
     marginBottom: spacing.sm,
     marginHorizontal: spacing.xs,
   },
@@ -724,19 +634,6 @@ const styles = StyleSheet.create({
   perkText: {
     fontSize: 13,
     flex: 1,
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    marginBottom: spacing.sm,
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: radii.input,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    fontSize: 14,
   },
   scannerCircle: {
     width: 90,

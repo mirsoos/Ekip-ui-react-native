@@ -115,6 +115,7 @@ export function refreshFriendshipQueries(viewerId: string) {
 export const profileQueries = {
   userProfile: (viewerId: string, targetUserId: string) => queryOptions({
     queryKey: profileQueryKeys.userProfile(viewerId, targetUserId),
+    enabled: Boolean(viewerId.trim() && targetUserId.trim()),
     queryFn: (): Promise<UserProfileQueryResult> =>
       withViewerSession(viewerId, () => profileService.getUserProfile(targetUserId)),
   }),
@@ -129,16 +130,19 @@ export const profileQueries = {
   }),
   userFriends: (viewerId: string, params: FriendsParams) => queryOptions({
     queryKey: profileQueryKeys.friends(viewerId, params),
+    enabled: Boolean(viewerId.trim()),
     queryFn: (): Promise<{ items: UserFriendItem[]; nextCursor?: string }> =>
       withViewerSession(viewerId, () => profileService.getUserFriends(params)),
   }),
   pendingFriendRequests: (viewerId: string, params: PendingParams) => queryOptions({
     queryKey: profileQueryKeys.pending(viewerId, params),
+    enabled: Boolean(viewerId.trim()),
     queryFn: (): Promise<{ items: UserFriendItem[]; nextCursor?: string }> =>
       withViewerSession(viewerId, () => profileService.getPendingFriendRequests(params)),
   }),
   blockedUsers: (viewerId: string, params: BlockedParams = {}) => queryOptions({
     queryKey: profileQueryKeys.blocked(viewerId, params),
+    enabled: Boolean(viewerId.trim()),
     queryFn: (): Promise<{ items: BlockedUserItem[]; nextCursor?: string; hasMore: boolean }> =>
       withViewerSession(viewerId, () => profileService.getBlockedUsers(params)),
   }),

@@ -70,15 +70,18 @@ export const profileActivityQueryKeys = {
 export const profileActivityQueries = {
   missions: (viewerId: string) => queryOptions({
     queryKey: profileActivityQueryKeys.missions(viewerId),
+    enabled: Boolean(viewerId.trim()),
     queryFn: (): Promise<UserMissionItem[]> => withViewerSession(viewerId, () => profileService.getUserMissions()),
   }),
   badges: (viewerId: string, targetUserId?: string) => queryOptions({
     queryKey: profileActivityQueryKeys.badges(viewerId, targetUserId),
+    enabled: Boolean(viewerId.trim()),
     queryFn: (): Promise<UserBadgeItem[]> =>
       withViewerSession(viewerId, () => profileService.getUserBadges(targetUserId)),
   }),
   reputationHistory: (viewerId: string, params: ReputationHistoryParams = {}) => queryOptions({
     queryKey: profileActivityQueryKeys.reputation(viewerId, params),
+    enabled: Boolean(viewerId.trim()),
     queryFn: (): Promise<{ items: ReputationHistoryItem[]; nextCursor?: string; hasMore: boolean }> =>
       withViewerSession(viewerId, () => profileService.getReputationHistory(params.cursor, params.pageSize ?? 20)),
   }),

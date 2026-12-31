@@ -186,8 +186,8 @@ export function RegisterWizardComponent({
     if (step === 1) {
       return isValidAdultBirthDate(normalizedBirthDate) && job.trim().length <= 150;
     }
-    if (step === 2) return Boolean(selectedMood);
-    if (step === 3) return selectedInterests.length >= 1 && acceptTerms && !isSubmitting;
+    if (step === 2) return Boolean(selectedMood) && selectedInterests.length >= 1;
+    if (step === 3) return acceptTerms && !isSubmitting;
     return true;
   };
 
@@ -343,7 +343,7 @@ export function RegisterWizardComponent({
           <View key={0} className="animate-raise" style={{ gap: 16 }}>
             <View>
               <Text style={[styles.title, { color: colors.textPrimary, textAlign: isRTL ? 'right' : 'left' }]}>
-                {isRTL ? 'عکس و حساب کاربری' : 'Photo & Account'}
+                {isRTL ? 'حساب کاربری' : 'Account'}
               </Text>
               <Text style={[styles.subtitle, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
                 {isRTL
@@ -351,15 +351,6 @@ export function RegisterWizardComponent({
                   : 'Enter your name, username, contact info, and password.'}
               </Text>
             </View>
-
-            <RegistrationMediaSection
-              avatar={selectedAvatar}
-              banner={bannerFile}
-              onPickAvatar={() => pickImage([1, 1], setSelectedAvatar)}
-              onPickBanner={() => pickImage([16, 9], setBannerFile)}
-              onRemoveAvatar={() => setSelectedAvatar(null)}
-              onRemoveBanner={() => setBannerFile(null)}
-            />
 
             <FormSection title={t('auth.accountSection')} colors={colors} textAlign={textAlign}>
               <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 10 }}>
@@ -586,6 +577,7 @@ export function RegisterWizardComponent({
                 })}
               </View>
             </FormSection>
+            <RegistrationInterestsSection selected={selectedInterests} onToggle={toggleInterest} />
           </View>
         )}
 
@@ -593,16 +585,23 @@ export function RegisterWizardComponent({
           <View key={3} className="animate-raise" style={{ gap: 16 }}>
             <View>
               <Text style={[styles.title, { color: colors.textPrimary, textAlign: isRTL ? 'right' : 'left' }]}>
-                {isRTL ? 'علایق و پیش‌نمایش پروفایل' : 'Interests & Profile Preview'}
+                {isRTL ? 'تصاویر و پیش‌نمایش پروفایل' : 'Photos & Profile Preview'}
               </Text>
               <Text style={[styles.subtitle, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
                 {isRTL
-                  ? 'علایق خود را مشخص کنید و پیش‌نمایش پروفایل کاربری خود را ببینید.'
-                  : 'Select your hobbies and preview how your profile looks.'}
+                  ? 'تصاویر خود را انتخاب کنید و پیش‌نمایش پروفایل را ببینید.'
+                  : 'Choose your photos and preview your profile.'}
               </Text>
             </View>
 
-            <RegistrationInterestsSection selected={selectedInterests} onToggle={toggleInterest} />
+            <RegistrationMediaSection
+              avatar={selectedAvatar}
+              banner={bannerFile}
+              onPickAvatar={() => pickImage([1, 1], setSelectedAvatar)}
+              onPickBanner={() => pickImage([16, 9], setBannerFile)}
+              onRemoveAvatar={() => setSelectedAvatar(null)}
+              onRemoveBanner={() => setBannerFile(null)}
+            />
 
             <RegisterPreviewCard
               username={username}
@@ -615,8 +614,6 @@ export function RegisterWizardComponent({
               bannerUrl={bannerFile?.uri ?? null}
               selectedMood={selectedMood}
               selectedInterestsCount={selectedInterests.length}
-              onPickAvatar={() => pickImage([1, 1], setSelectedAvatar)}
-              onPickBanner={() => pickImage([16, 9], setBannerFile)}
             />
 
             <TouchableOpacity

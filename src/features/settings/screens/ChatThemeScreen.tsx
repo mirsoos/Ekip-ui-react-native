@@ -62,15 +62,10 @@ export function ChatThemeScreen({ onBack }: ChatThemeScreenProps) {
 
   return (
     <View style={styles.container}>
-      <ScrollView
-        style={styles.content}
-        contentContainerStyle={{
+      <View style={[styles.content, {
           paddingTop: getSinglePillContentPaddingTop(insets.top),
           paddingHorizontal: spacing.screenPadding,
-          paddingBottom: spacing.bottomNavClearance + insets.bottom,
-        }}
-        showsVerticalScrollIndicator={false}
-      >
+        }]}>
         {/* Live Preview Card */}
         <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
           {isRTL ? 'پیش‌نمایش زنده گفتگو' : 'LIVE CHAT PREVIEW'}
@@ -87,10 +82,10 @@ export function ChatThemeScreen({ onBack }: ChatThemeScreenProps) {
               <GlassAvatar name={isRTL ? 'النا روستوا' : 'Alex Rivera'} size={32} online />
               <View>
                 <Text style={[styles.previewSender, { color: colors.textPrimary, textAlign }]}>
-                  {isRTL ? 'سرگروه آلفا · النا' : 'Alpha Lead · Alex'}
+                  {isRTL ? 'دوست شما' : 'Your friend'}
                 </Text>
                 <Text style={[styles.previewStatus, { color: colors.textTertiary, textAlign }]}>
-                  {isRTL ? 'اکنون فعال در کانال اکیپ' : 'Active now in Squad Chat'}
+                  {isRTL ? 'آنلاین' : 'Online'}
                 </Text>
               </View>
             </View>
@@ -125,15 +120,15 @@ export function ChatThemeScreen({ onBack }: ChatThemeScreenProps) {
                 </Text>
                 <Text style={[styles.incomingText, { color: colors.textPrimary, textAlign }]}>
                   {isRTL
-                    ? 'برای جلسه توجیهی عملیات آماده‌ای؟ اعضای تیم منتظرند! 🚀'
-                    : "Ready for tonight's mission briefing? Squad is ready! 🚀"}
+                    ? 'سلام! برای دورهمی آماده‌ای؟'
+                    : 'Hey! Ready to meet up?'}
                 </Text>
                 <Text style={[styles.timestamp, { color: colors.textTertiary }]}>18:42</Text>
               </View>
             </View>
 
             {/* Outgoing */}
-            <View style={styles.outgoingRow}>
+            <View style={[styles.outgoingRow, { alignSelf: isRTL ? 'flex-start' : 'flex-end' }]}>
               <View
                 style={[
                   styles.bubble,
@@ -143,8 +138,8 @@ export function ChatThemeScreen({ onBack }: ChatThemeScreenProps) {
               >
                 <Text style={[styles.outgoingText, { textAlign }]}>
                   {isRTL
-                    ? 'دریافت شد! تله‌متری هماهنگ است. در جلسه می‌بینمت. 🔥'
-                    : 'Roger that! Telemetry synced. See you at briefing. 🔥'}
+                    ? 'آره، می‌بینمت! ✨'
+                    : 'Yes, see you there! ✨'}
                 </Text>
                 <Text style={[styles.timestamp, { color: colors.white }]}>18:43</Text>
               </View>
@@ -156,7 +151,7 @@ export function ChatThemeScreen({ onBack }: ChatThemeScreenProps) {
         <Text style={[styles.sectionHeading, { color: colors.textTertiary, textAlign }]}>
           {isRTL ? 'تم‌های شیشه‌ای گفتگو' : 'AVAILABLE THEMES'}
         </Text>
-        <View style={{ gap: spacing.sm }}>
+        <ScrollView style={styles.content} contentContainerStyle={{ gap: spacing.sm, paddingBottom: spacing.bottomNavClearance + insets.bottom }} showsVerticalScrollIndicator={false}>
           {Object.values(CHAT_THEMES).map((item) => {
             const isSelected = chatTheme === item.id;
             return (
@@ -203,8 +198,8 @@ export function ChatThemeScreen({ onBack }: ChatThemeScreenProps) {
               </TouchableOpacity>
             );
           })}
-        </View>
       </ScrollView>
+      </View>
     </View>
   );
 }
@@ -258,6 +253,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: spacing.sm,
     maxWidth: '85%',
+    flexShrink: 1,
   },
   outgoingRow: {
     alignSelf: 'flex-end',
@@ -267,6 +263,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderRadius: radii.lg,
+    flexShrink: 1,
   },
   incomingBubble: {
     borderBottomLeftRadius: radii.xxs,

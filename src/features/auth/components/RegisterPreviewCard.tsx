@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
+import { View, Text, StyleSheet, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { GlassCard } from '@/src/components/glass';
 import { Icons } from '@/src/lib/icons';
@@ -17,8 +17,6 @@ interface RegisterPreviewCardProps {
   bannerUrl: string | null;
   selectedMood: string;
   selectedInterestsCount: number;
-  onPickAvatar: () => void;
-  onPickBanner: () => void;
 }
 
 export function RegisterPreviewCard({
@@ -32,8 +30,6 @@ export function RegisterPreviewCard({
   bannerUrl,
   selectedMood,
   selectedInterestsCount,
-  onPickAvatar,
-  onPickBanner,
 }: RegisterPreviewCardProps) {
   const { colors, isDark } = useTheme();
   const { isRTL } = useI18n();
@@ -46,33 +42,10 @@ export function RegisterPreviewCard({
           {isRTL ? 'پیش‌نمایش پروفایل شما' : 'Profile Preview'}
         </Text>
 
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={onPickBanner}
-          style={[
-            styles.bannerActionBtn,
-            {
-              borderColor: colors.glassBorderStrong,
-              backgroundColor: colors.glassThinBg,
-              flexDirection: isRTL ? 'row-reverse' : 'row',
-            },
-          ]}
-        >
-          <Icons.Image size={14} color="#f472b6" style={{ marginHorizontal: 4 }} />
-          <Text style={[styles.bannerActionText, { color: colors.textPrimary }]}>
-            {bannerUrl
-              ? isRTL
-                ? 'تغییر بنر'
-                : 'Change Banner'
-              : isRTL
-                ? 'انتخاب بنر از گالری'
-                : 'Pick Banner'}
-          </Text>
-        </TouchableOpacity>
       </View>
 
       <GlassCard variant="thick" style={styles.previewCard}>
-        <TouchableOpacity activeOpacity={0.85} onPress={onPickBanner} style={styles.previewBannerWrap}>
+        <View style={styles.previewBannerWrap}>
           {bannerUrl ? (
             <>
               <Image source={{ uri: bannerUrl }} style={styles.previewBannerImg} />
@@ -80,12 +53,6 @@ export function RegisterPreviewCard({
                 colors={['rgba(0,0,0,0.15)', 'transparent', 'rgba(0,0,0,0.65)']}
                 style={StyleSheet.absoluteFill}
               />
-              <View style={styles.bannerOverlayPill}>
-                <Icons.Image size={12} color="#ffffff" />
-                <Text style={styles.bannerOverlayPillText}>
-                  {isRTL ? 'تغییر کاور' : 'Change Cover'}
-                </Text>
-              </View>
             </>
           ) : (
             <View
@@ -97,14 +64,14 @@ export function RegisterPreviewCard({
             >
               <Icons.Image size={20} color={colors.textTertiary} />
               <Text style={[styles.bannerEmptyText, { color: colors.textTertiary }]}>
-                {isRTL ? 'انتخاب تصویر بنر از گالری (اختیاری)' : 'Add Banner from Gallery (Optional)'}
+                {isRTL ? 'بدون تصویر کاور' : 'No cover photo'}
               </Text>
             </View>
           )}
-        </TouchableOpacity>
+        </View>
 
         <View style={[styles.previewAvatarOverlap, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-          <TouchableOpacity activeOpacity={0.85} onPress={onPickAvatar} style={styles.previewAvatarBtn}>
+          <View style={styles.previewAvatarBtn}>
             {selectedAvatar ? (
               <Image source={{ uri: selectedAvatar }} style={styles.previewAvatar} />
             ) : (
@@ -118,15 +85,7 @@ export function RegisterPreviewCard({
                 <Icons.User size={26} color={colors.textTertiary} strokeWidth={1.8} />
               </View>
             )}
-            <View
-              style={[
-                styles.previewAvatarEditDot,
-                { backgroundColor: '#ec4899', borderColor: colors.bgCanvas },
-              ]}
-            >
-              <Icons.Camera size={11} color="#ffffff" strokeWidth={2.4} />
-            </View>
-          </TouchableOpacity>
+          </View>
 
           <View style={{ flex: 1, marginHorizontal: 12, justifyContent: 'flex-end', paddingBottom: 4 }}>
             <Text
