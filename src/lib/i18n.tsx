@@ -111,7 +111,7 @@ export const translations = {
     'ekip.typeGroup': 'Group',
     'ekip.premium': 'Premium',
     'ekip.priority': 'Featured',
-    'ekip.featured': 'Featured Ekip',
+    'ekip.featured': 'Featured Ekips of the Week',
 
     // Comms / Chat Screen
     'chat.title': 'Messages',
@@ -682,7 +682,7 @@ export const translations = {
     'ekip.typeGroup': 'گروهی',
     'ekip.premium': 'پرمیوم',
     'ekip.priority': 'ویژه',
-    'ekip.featured': 'اکیپ برگزیده هفته',
+    'ekip.featured': 'اکیپ‌های برگزیده هفته',
 
     // Comms / Chat Screen
     'chat.title': 'پیام‌ها',

@@ -13,7 +13,7 @@ import { GlassButton } from '../glass';
 import { AuroraBackground } from '../AuroraBackground';
 import { PixelFightStage } from './PixelFightStage';
 import { Icons } from '../../lib/icons';
-import { useTheme } from '../../lib/theme';
+import { layout, useTheme } from '../../lib/theme';
 import { useI18n } from '../../lib/i18n';
 
 export interface ErrorBoundaryProps {
@@ -314,7 +314,10 @@ export function DedicatedErrorSheet({
 
 const styles = StyleSheet.create({
   rootContainer: {
-    ...StyleSheet.absoluteFill,
+    flex: 1,
+    width: '100%',
+    maxWidth: Platform.OS === 'web' ? layout.webAppMaxWidth : undefined,
+    alignSelf: 'center',
     zIndex: 99999,
     justifyContent: 'flex-end',
     backgroundColor: '#060814',

@@ -36,6 +36,7 @@ export const radii = {
 } as const;
 
 export const layout = {
+  webAppMaxWidth: 440,
   screenPaddingHorizontal: 16,
   headerBarHeight: 56,
   multiRowHeaderHeight: 126,

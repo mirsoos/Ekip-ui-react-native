@@ -7,6 +7,7 @@ import {
   View,
   Text,
   FlatList,
+  ScrollView,
   StyleSheet,
   Platform,
   type ListRenderItem,
@@ -383,8 +384,8 @@ export const DiscoverScreen = React.memo(
       [relationStatusById, userResults]
     );
 
-    const featured = filtered[0];
-    const remaining = useMemo(() => (filtered.length > 1 ? filtered.slice(1) : []), [filtered]);
+    // Populated only by the dedicated featured-ekips source when it becomes available.
+    const featuredEkips = useMemo<Group[]>(() => [], []);
     const otherProfiles = useMemo(
       () => profiles.filter((p) => p.id !== 'me').slice(0, 6),
       [profiles]
@@ -401,12 +402,6 @@ export const DiscoverScreen = React.memo(
       setShowFilters(false);
     }, [onChangeSearch, meCityId]);
 
-    const handleOpenFeatured = useCallback(() => {
-      if (featured) {
-        onOpenGroup(featured);
-      }
-    }, [featured, onOpenGroup]);
-
     const renderGroup: ListRenderItem<Group> = useCallback(
       ({ item }) => <DiscoverGroupRow item={item} onOpenGroup={onOpenGroup} />,
       [onOpenGroup]
@@ -418,21 +413,7 @@ export const DiscoverScreen = React.memo(
           <AIAssistantBanner onPress={onOpenAI} />
           <DiscoverTrendsRow terms={trendingTerms} onSelect={handleSelectTrend} />
 
-          {showLoading ? (
-            <View style={styles.sectionWrap}>
-              <View style={[styles.sectionHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                <Text
-                  style={[
-                    styles.sectionTitle,
-                    { color: colors.textPrimary, textAlign: isRTL ? 'right' : 'left' },
-                  ]}
-                >
-                  {t('ekip.featured')}
-                </Text>
-              </View>
-              <EkipCardSkeleton variant="featured" />
-            </View>
-          ) : featured ? (
+          {featuredEkips.length > 0 ? (
             <View style={styles.sectionWrap}>
               <View style={[styles.sectionHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
                 <Text
@@ -447,11 +428,13 @@ export const DiscoverScreen = React.memo(
                   {t('ekip.priority')}
                 </Text>
               </View>
-              <EkipCard
-                group={featured}
-                variant="featured"
-                onPress={handleOpenFeatured}
-              />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.featuredList}>
+                {featuredEkips.map((group) => (
+                  <View key={group.id} style={styles.featuredItem}>
+                    <EkipCard group={group} variant="featured" onPress={() => onOpenGroup(group)} />
+                  </View>
+                ))}
+              </ScrollView>
             </View>
           ) : null}
 
@@ -498,9 +481,9 @@ export const DiscoverScreen = React.memo(
       [
         colors.brandPink,
         colors.textPrimary,
-        featured,
+        featuredEkips,
         filtered.length,
-        handleOpenFeatured,
+        onOpenGroup,
         showLoading,
         isRTL,
         onOpenAI,
@@ -566,7 +549,7 @@ export const DiscoverScreen = React.memo(
           contentOffset={initialOffset}
           onScroll={handleScrollInternal}
           scrollEventThrottle={100}
-          data={showLoading ? [] : remaining}
+          data={showLoading ? [] : filtered}
           renderItem={renderGroup}
           ItemSeparatorComponent={GroupCardSeparator}
           keyExtractor={keyExtractor}
@@ -601,6 +584,8 @@ export const DiscoverScreen = React.memo(
 );
 
 const styles = StyleSheet.create({
+  featuredList: { gap: spacing.md },
+  featuredItem: { width: 300 },
   container: {
     ...sharedStyles.screenContainer,
   },
