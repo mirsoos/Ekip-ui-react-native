@@ -12,7 +12,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Modal,
-  type ViewStyle,
 } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,9 +24,11 @@ import { useUserMutations } from '@/src/features/auth/services/userMutations';
 import type { ProfileDetailsPayload } from '@/src/features/profile/services/profileService';
 import { ProfileMediaEditor, saveProfileMedia, type MediaEdits } from '../components/ProfileMediaEditor';
 import { WebDateInput } from '../components/WebDateInput';
-import { InterestChoice } from '../components/InterestChoice';
+import { InterestChoice } from '@/src/components/common/InterestChoice';
 import { GlassButton, GlassCard, GlassInput } from '@/src/components/glass';
-import { Icon, type IconName } from '@/src/lib/icons';
+import { Icon } from '@/src/lib/icons';
+import { FormField, FormSection } from '@/src/components/common/FormLayout';
+import { interestIcons } from '@/src/lib/interestIcons';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { allInterests } from '@/src/lib/demoData';
 import { useTheme, spacing, radii, sharedStyles } from '@/src/lib/theme';
@@ -38,29 +39,6 @@ import { parseGrpcError } from '@/src/services/grpc';
 import { CityPickerSheet, type SelectedCity } from '@/src/features/auth/components/CityPickerSheet';
 import { locationService } from '@/src/services/location/locationService';
 import type { Gender } from '@/src/types/database';
-
-const interestIcons: Record<string, IconName> = {
-  'کافه‌گردی': 'Coffee',
-  'بوردگیم': 'Gamepad2',
-  'کوهنوردی': 'MapPinned',
-  'عکاسی': 'Camera',
-  'سینما و فیلم': 'Video',
-  'مافیا': 'Users',
-  'اتاق فرار': 'Lock',
-  'ورزش و فیتنس': 'Dumbbell',
-  'دویدن': 'Activity',
-  'دوچرخه‌سواری': 'Route',
-  'کمپینگ و سفر': 'Plane',
-  'موسیقی و کنسرت': 'Music',
-  'برنامه‌نویسی و تک': 'Layers',
-  'کتاب‌خوانی': 'BookOpen',
-  'طراحی و هنر': 'Palette',
-  'زبان انگلیسی': 'Globe',
-  'پادکست': 'Radio',
-  'غذا و رستوران‌گردی': 'Utensils',
-  'پدل و تنیس': 'CircleDot',
-  'توسعه فردی': 'TrendingUp',
-};
 
 export function PersonalInfoScreenComponent({
   onBack,
@@ -484,41 +462,6 @@ export function PersonalInfoScreenComponent({
 
 export const PersonalInfoScreen = React.memo(PersonalInfoScreenComponent);
 
-function FormSection({ title, subtitle, colors, textAlign, children }: {
-  title: string;
-  subtitle?: string;
-  colors: ReturnType<typeof useTheme>['colors'];
-  textAlign: 'left' | 'right';
-  children: React.ReactNode;
-}) {
-  return (
-    <GlassCard style={styles.sectionCard}>
-      <View style={styles.sectionHeading}>
-        <Text style={[styles.sectionTitle, { color: colors.textPrimary, textAlign }]}>{title}</Text>
-        {subtitle ? <Text style={[styles.sectionSubtitle, { color: colors.textSecondary, textAlign }]}>{subtitle}</Text> : null}
-      </View>
-      <View style={styles.sectionFields}>{children}</View>
-    </GlassCard>
-  );
-}
-
-function FormField({ label, hint, colors, textAlign, style, children }: {
-  label: string;
-  hint?: string;
-  colors: ReturnType<typeof useTheme>['colors'];
-  textAlign: 'left' | 'right';
-  style?: ViewStyle;
-  children: React.ReactNode;
-}) {
-  return (
-    <View style={[styles.formField, style]}>
-      <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign }]}>{label}</Text>
-      {children}
-      {hint ? <Text style={[styles.fieldHint, { color: colors.textTertiary, textAlign }]}>{hint}</Text> : null}
-    </View>
-  );
-}
-
 function parseIsoDate(value: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return null;
@@ -545,36 +488,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: spacing.screenPadding,
     paddingBottom: spacing.huge,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: spacing.sm,
-  },
-  sectionCard: {
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  sectionHeading: {
-    gap: spacing.xxs,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  sectionSubtitle: {
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  sectionFields: {
-    gap: spacing.md,
-  },
-  formField: {
-    gap: spacing.xs,
-  },
-  fieldHint: {
-    fontSize: 11,
-    lineHeight: 16,
   },
   linkCard: {
     padding: spacing.md,

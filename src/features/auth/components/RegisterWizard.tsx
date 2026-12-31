@@ -6,13 +6,18 @@ import {
   ScrollView,
   TouchableOpacity,
   Platform,
-  Image,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { WebDateInput } from '@/src/features/settings/components/WebDateInput';
+import { TactileSegmented } from '@/src/components/common/TactileSegmented';
+import { LiquidGlassToggle } from '@/src/components/common/LiquidGlassToggle';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { GlassInput, GlassCard, FrostedGlass } from '@/src/components/glass';
+import { GlassInput, GlassCard, FrostedGlass, GlassButton } from '@/src/components/glass';
 import { StepProgressBar } from '@/src/components/common/StepProgressBar';
+import { FormField, FormSection } from '@/src/components/common/FormLayout';
 import { FloatingGlassHeader } from '@/src/components/common/FloatingGlassHeader';
 import { LanguageSwitcherPill } from '@/src/components/common/LanguageSwitcherPill';
 import { Icons } from '@/src/lib/icons';
@@ -37,6 +42,8 @@ import { isValidAdultBirthDate } from '../services/birthDate';
 import { CityPickerSheet, type SelectedCity } from './CityPickerSheet';
 import { VerifyContactSheet } from './VerifyContactSheet';
 import { RegisterPreviewCard } from './RegisterPreviewCard';
+import { RegistrationMediaSection } from './RegistrationMediaSection';
+import { RegistrationInterestsSection } from './RegistrationInterestsSection';
 
 const TOTAL_STEPS = 4;
 
@@ -74,7 +81,7 @@ export function RegisterWizardComponent({
 }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
-  const { t, isRTL, language } = useI18n();
+  const { t, isRTL, language, textAlign } = useI18n();
   const { showToast } = useToast();
   const completeAuth = useAuthStore((s) => s.completeAuth);
 
@@ -105,6 +112,18 @@ export function RegisterWizardComponent({
   // Step 1: Personal Details & Location
   const [gender, setGender] = useState<UserGenderValue>(UserGenderCode.MALE);
   const [birthDate, setBirthDate] = useState('');
+  const [birthDraft, setBirthDraft] = useState<Date | null>(null);
+  const [showBirthPicker, setShowBirthPicker] = useState(false);
+  const now = new Date();
+  const minimumBirth = new Date(now.getFullYear() - 120, now.getMonth(), now.getDate());
+  const maximumBirth = new Date(now.getFullYear() - 18, now.getMonth(), now.getDate());
+  const formatBirth = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const openBirthPicker = () => {
+    const current = birthDate ? new Date(`${birthDate}T12:00:00`) : maximumBirth;
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({ value: current, mode: 'date', minimumDate: minimumBirth, maximumDate: maximumBirth, onValueChange: (_event, date) => { if (date) setBirthDate(formatBirth(date)); } });
+    } else { setBirthDraft(current); setShowBirthPicker(true); }
+  };
   const [selectedCity, setSelectedCity] = useState<SelectedCity | null>(null);
   const [citySheetOpen, setCitySheetOpen] = useState(false);
   const [job, setJob] = useState('');
@@ -333,91 +352,57 @@ export function RegisterWizardComponent({
               </Text>
             </View>
 
-            <View style={styles.avatarSection}>
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => pickImage([1, 1], setSelectedAvatar)}
-                style={[
-                  styles.avatarHeroWrapper,
-                  !selectedAvatar && {
-                    borderStyle: 'dashed',
-                    borderColor: 'rgba(236,72,153,0.6)',
-                    backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)',
-                  },
-                ]}
-              >
-                {selectedAvatar ? (
-                  <Image source={{ uri: selectedAvatar.uri }} style={styles.avatarHeroImg} />
-                ) : (
-                  <View style={styles.avatarPlaceholder}>
-                    <Icons.User size={38} color={colors.textTertiary} strokeWidth={1.8} />
-                  </View>
-                )}
-                <View
-                  style={[
-                    styles.avatarCameraBadge,
-                    { backgroundColor: '#ec4899', borderColor: colors.bgCanvas },
-                  ]}
-                >
-                  {selectedAvatar ? (
-                    <Icons.Camera size={16} color="#ffffff" strokeWidth={2.4} />
-                  ) : (
-                    <Icons.Plus size={18} color="#ffffff" strokeWidth={2.6} />
-                  )}
-                </View>
-              </TouchableOpacity>
-              <Text style={[styles.avatarHint, { color: colors.textSecondary }]}>
-                {selectedAvatar
-                  ? isRTL
-                    ? 'برای تغییر عکس پروفایل لمس کنید'
-                    : 'Tap to change profile picture'
-                  : isRTL
-                    ? 'برای انتخاب عکس از گالری لمس کنید'
-                    : 'Tap to choose photo from gallery'}
-              </Text>
-            </View>
+            <RegistrationMediaSection
+              avatar={selectedAvatar}
+              banner={bannerFile}
+              onPickAvatar={() => pickImage([1, 1], setSelectedAvatar)}
+              onPickBanner={() => pickImage([16, 9], setBannerFile)}
+              onRemoveAvatar={() => setSelectedAvatar(null)}
+              onRemoveBanner={() => setBannerFile(null)}
+            />
 
-            <View style={{ gap: 12 }}>
+            <FormSection title={t('auth.accountSection')} colors={colors} textAlign={textAlign}>
               <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 10 }}>
-                <View style={{ flex: 1 }}>
+                <FormField label={t('auth.firstName')} colors={colors} textAlign={textAlign} style={{ flex: 1 }}>
                   <GlassInput
                     icon="User"
-                    placeholder={isRTL ? 'نام' : 'First Name'}
+                    placeholder={t('auth.firstName')}
                     value={firstName}
                     onChangeText={(text) => { formRevision.current++; setFirstName(text); }}
                   />
-                </View>
-                <View style={{ flex: 1 }}>
+                </FormField>
+                <FormField label={t('auth.lastName')} colors={colors} textAlign={textAlign} style={{ flex: 1 }}>
                   <GlassInput
                     icon="User"
-                    placeholder={isRTL ? 'نام خانوادگی' : 'Last Name'}
+                    placeholder={t('auth.lastName')}
                     value={lastName}
                     onChangeText={(text) => { formRevision.current++; setLastName(text); }}
                   />
-                </View>
+                </FormField>
               </View>
 
-              <GlassInput
-                icon="User"
-                placeholder={isRTL ? 'نام کاربری (مثال: alex_8)' : 'Username (e.g. alex_8)'}
-                value={username}
-                onChangeText={(text) => { formRevision.current++; setUsername(text); }}
-                autoCapitalize="none"
-              />
+              <FormField label={t('auth.username')} hint={t('auth.usernameRules')} colors={colors} textAlign={textAlign}>
+                <GlassInput
+                  icon="User"
+                  placeholder={t('auth.username')}
+                  value={username}
+                  onChangeText={(text) => { formRevision.current++; setUsername(text); }}
+                  autoCapitalize="none"
+                />
+              </FormField>
 
-              {username.trim() && !validUsername ? (
-                <Text style={{ color: colors.textSecondary }}>{t('auth.usernameRules')}</Text>
-              ) : null}
               {!contactsReady && (phoneNumber.trim() || email.trim()) ? (
                 <Text style={{ color: colors.textSecondary }}>{t('auth.verifyAll')}</Text>
               ) : null}
-              <GlassInput
-                icon="Phone"
-                placeholder={isRTL ? 'شماره موبایل (مثال: +98912...)' : 'Phone Number (+98912...)'}
-                value={phoneNumber}
-                onChangeText={(text) => { formRevision.current++; setPhoneNumber(text); }}
-                keyboardType="phone-pad"
-              />
+              <FormField label={t('auth.phone')} colors={colors} textAlign={textAlign}>
+                <GlassInput
+                  icon="Phone"
+                  placeholder={t('auth.phone')}
+                  value={phoneNumber}
+                  onChangeText={(text) => { formRevision.current++; setPhoneNumber(text); }}
+                  keyboardType="phone-pad"
+                />
+              </FormField>
 
               {phoneNumber.trim().length >= 7 && (
                 <TouchableOpacity
@@ -441,14 +426,16 @@ export function RegisterWizardComponent({
 
               {!isOAuthMode ? (
                 <>
-                  <GlassInput
-                    icon="Mail"
-                    placeholder={isRTL ? 'ایمیل (اختیاری اگر موبایل وارد کردید)' : 'Email (optional if phone set)'}
-                    value={email}
-                    onChangeText={(text) => { formRevision.current++; setEmail(text); }}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                  />
+                  <FormField label={t('auth.email')} colors={colors} textAlign={textAlign}>
+                    <GlassInput
+                      icon="Mail"
+                      placeholder={t('auth.email')}
+                      value={email}
+                      onChangeText={(text) => { formRevision.current++; setEmail(text); }}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                    />
+                  </FormField>
                   {email.trim().includes('@') && (
                     <TouchableOpacity
                       activeOpacity={0.75}
@@ -468,13 +455,15 @@ export function RegisterWizardComponent({
                       </Text>
                     </TouchableOpacity>
                   )}
-                  <GlassInput
-                    icon="Lock"
-                    placeholder={isRTL ? 'رمز عبور (حداقل ۸ کاراکتر)' : 'Password (min 8 characters)'}
-                    value={password}
-                    onChangeText={(text) => { formRevision.current++; setPassword(text); }}
-                    secure
-                  />
+                  <FormField label={t('auth.password')} hint={t('auth.passwordMinimum')} colors={colors} textAlign={textAlign}>
+                    <GlassInput
+                      icon="Lock"
+                      placeholder={t('auth.password')}
+                      value={password}
+                      onChangeText={(text) => { formRevision.current++; setPassword(text); }}
+                      secure
+                    />
+                  </FormField>
                 </>
               ) : (
                 oauthPrefill?.prefillEmail ? (
@@ -486,14 +475,16 @@ export function RegisterWizardComponent({
                 ) : null
               )}
 
-              <GlassInput
-                icon="Sparkles"
-                placeholder={isRTL ? 'کد دعوت (اختیاری)' : 'Invite Code (Optional)'}
-                value={inviteCode}
-                onChangeText={setInviteCode}
-                autoCapitalize="characters"
-              />
-            </View>
+              <FormField label={t('auth.inviteCode')} hint={t('auth.optional')} colors={colors} textAlign={textAlign}>
+                <GlassInput
+                  icon="Sparkles"
+                  placeholder={t('auth.inviteCode')}
+                  value={inviteCode}
+                  onChangeText={setInviteCode}
+                  autoCapitalize="characters"
+                />
+              </FormField>
+            </FormSection>
           </View>
         )}
 
@@ -510,143 +501,47 @@ export function RegisterWizardComponent({
               </Text>
             </View>
 
-            <View style={{ gap: 8 }}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
-                {isRTL ? 'جنسیت' : 'Gender'}
-              </Text>
-              <View style={[styles.genderRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                {[
-                  { value: UserGenderCode.MALE, label: isRTL ? 'آقا' : 'Male' },
-                  { value: UserGenderCode.FEMALE, label: isRTL ? 'خانم' : 'Female' },
-                  { value: UserGenderCode.OTHER, label: isRTL ? 'سایر' : 'Other' },
-                ].map((opt) => {
-                  const selected = gender === opt.value;
-                  return (
-                    <TouchableOpacity
-                      key={opt.value}
-                      activeOpacity={0.8}
-                      onPress={() => setGender(opt.value)}
-                      style={[
-                        styles.genderChip,
-                        {
-                          backgroundColor: selected ? 'rgba(236,72,153,0.2)' : colors.glassThinBg,
-                          borderColor: selected ? '#ec4899' : colors.glassBorder,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          color: selected ? '#f472b6' : colors.textSecondary,
-                          fontWeight: selected ? '700' : '500',
-                          fontSize: 13,
-                        }}
-                      >
-                        {opt.label}
+            <FormSection title={t('edit.sectionIdentity')} colors={colors} textAlign={textAlign}>
+              <FormField label={t('edit.gender')} colors={colors} textAlign={textAlign}>
+              <TactileSegmented options={[{ value: String(UserGenderCode.MALE), label: t('auth.genderMale') }, { value: String(UserGenderCode.FEMALE), label: t('auth.genderFemale') }, { value: String(UserGenderCode.OTHER), label: t('auth.genderOther') }]} value={String(gender)} onChange={(value) => setGender(Number(value) as UserGenderValue)} />
+              </FormField>
+
+            <FormField label={t('edit.birthLabel')} colors={colors} textAlign={textAlign}>
+              {Platform.OS === 'web' ? <WebDateInput value={birthDate} onChangeText={setBirthDate} label={t('edit.birthLabel')} minimumDate={formatBirth(minimumBirth)} maximumDate={formatBirth(maximumBirth)} /> : <GlassInput icon="Calendar" placeholder="YYYY-MM-DD" value={birthDate} editable={false} onPress={openBirthPicker} />}
+            </FormField>
+
+              <FormField label={t('edit.city')} colors={colors} textAlign={textAlign}>
+                <TouchableOpacity activeOpacity={0.82} onPress={() => setCitySheetOpen(true)}>
+                  <GlassCard variant="thin" style={styles.citySelectorCard}>
+                    <View style={[styles.citySelectorRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                      <Icons.MapPin size={18} color={colors.brandPink} />
+                      <Text style={[styles.citySelectorText, { color: selectedCity ? colors.textPrimary : colors.textTertiary, textAlign }]}>
+                        {selectedCity?.label ?? t('auth.chooseCityOptional')}
                       </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+                      <Icons.ChevronRight
+                        size={16}
+                        color={colors.textTertiary}
+                        style={isRTL ? { transform: [{ rotate: '180deg' }] } : undefined}
+                      />
+                    </View>
+                  </GlassCard>
+                </TouchableOpacity>
+              </FormField>
 
-            <View style={{ gap: 12 }}>
-              <GlassInput
-                icon="Calendar"
-                placeholder={isRTL ? 'تاریخ تولد (YYYY-MM-DD مثال: 1999-05-14)' : 'Birth Date (YYYY-MM-DD)'}
-                value={birthDate}
-                onChangeText={setBirthDate}
-                keyboardType="default"
-              />
-              {birthDate.trim().length > 0 && !isValidAdultBirthDate(normalizedBirthDate) && (
-                <Text style={[styles.validationHint, { textAlign: isRTL ? 'right' : 'left' }]}>
-                  {isRTL
-                    ? 'فرمت صحیح: YYYY-MM-DD و حداقل سن ۱۸ سال'
-                    : 'Use YYYY-MM-DD format (minimum age 18)'}
-                </Text>
-              )}
+              <FormField label={t('edit.job')} colors={colors} textAlign={textAlign}>
+                <GlassInput icon="Briefcase" placeholder={t('edit.job')} value={job} onChangeText={setJob} />
+              </FormField>
+            </FormSection>
 
-              <TouchableOpacity activeOpacity={0.82} onPress={() => setCitySheetOpen(true)}>
-                <GlassCard variant="thin" style={styles.citySelectorCard}>
-                  <View style={[styles.citySelectorRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                    <Icons.MapPin size={18} color="#ec4899" />
-                    <Text
-                      style={[
-                        styles.citySelectorText,
-                        {
-                          color: selectedCity ? colors.textPrimary : colors.textTertiary,
-                          textAlign: isRTL ? 'right' : 'left',
-                        },
-                      ]}
-                    >
-                      {selectedCity
-                        ? selectedCity.label
-                        : isRTL
-                          ? 'انتخاب شهر از فهرست (اختیاری)'
-                          : 'Choose city from list (Optional)'}
-                    </Text>
-                    <Icons.ChevronRight
-                      size={16}
-                      color={colors.textTertiary}
-                      style={isRTL ? { transform: [{ rotate: '180deg' }] } : undefined}
-                    />
-                  </View>
-                </GlassCard>
-              </TouchableOpacity>
-
-              <GlassInput
-                icon="Briefcase"
-                placeholder={isRTL ? 'شغل و حرفه (مثال: طراح محصول)' : 'Occupation (e.g. Designer)'}
-                value={job}
-                onChangeText={setJob}
-              />
-            </View>
-
-            <TouchableOpacity activeOpacity={0.82} onPress={() => setIsSearchable(!isSearchable)}>
-              <GlassCard
-                variant="thin"
-                style={[
-                  styles.searchableCard,
-                  isSearchable && { borderColor: 'rgba(244, 114, 182, 0.4)' },
-                ]}
-              >
-                <View style={[styles.searchableRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                  <View style={[styles.searchableIconBox, { backgroundColor: 'rgba(236,72,153,0.15)' }]}>
-                    <Icons.Search size={20} color="#ec4899" />
-                  </View>
-                  <View style={{ flex: 1, marginHorizontal: 10 }}>
-                    <Text
-                      style={[
-                        styles.searchableTitle,
-                        { color: colors.textPrimary, textAlign: isRTL ? 'right' : 'left' },
-                      ]}
-                    >
-                      {isRTL ? 'پروفایل من در جستجوی اعضا قابل مشاهده باشد' : 'Profile Discoverable in Search'}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.searchableDesc,
-                        { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' },
-                      ]}
-                    >
-                      {isRTL
-                        ? 'به سایر کاربران اجازه پیدا کردن حساب و دعوت شما به دورهمی‌ها را می‌دهد.'
-                        : 'Allows other users to find your profile and invite you to hangouts.'}
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.checkbox,
-                      {
-                        backgroundColor: isSearchable ? '#ec4899' : 'transparent',
-                        borderColor: isSearchable ? '#ec4899' : colors.glassBorder,
-                      },
-                    ]}
-                  >
-                    {isSearchable && <Icons.Check size={13} color="#ffffff" strokeWidth={3} />}
-                  </View>
+            <GlassCard style={styles.searchableCard}>
+              <View style={[styles.searchableRow, { flexDirection: isRTL ? 'row-reverse' : 'row', gap: 12 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.searchableTitle, { color: colors.textPrimary, textAlign }]}>{t('privacy.searchable')}</Text>
+                  <Text style={[styles.searchableDesc, { color: colors.textSecondary, textAlign }]}>{t('privacy.searchableDescription')}</Text>
                 </View>
-              </GlassCard>
-            </TouchableOpacity>
+                <LiquidGlassToggle checked={isSearchable} onChange={setIsSearchable} size="sm" />
+              </View>
+            </GlassCard>
           </View>
         )}
 
@@ -663,31 +558,34 @@ export function RegisterWizardComponent({
               </Text>
             </View>
 
-            <View style={styles.selectedMoodBanner}>
-              <Text style={styles.selectedMoodBigEmoji}>{selectedMood}</Text>
-            </View>
-
-            <View style={styles.emojiGrid}>
-              {MOOD_EMOJIS.map((emoji) => {
-                const isSelected = selectedMood === emoji;
-                return (
-                  <TouchableOpacity
-                    key={emoji}
-                    activeOpacity={0.75}
-                    onPress={() => setSelectedMood(emoji)}
-                    style={[
-                      styles.emojiButton,
-                      {
-                        backgroundColor: isSelected ? 'rgba(236,72,153,0.18)' : colors.glassThinBg,
-                        borderColor: isSelected ? '#ec4899' : colors.glassBorder,
-                      },
-                    ]}
-                  >
-                    <Text style={styles.emojiItemText}>{emoji}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <FormSection title={t('auth.moodSection')} colors={colors} textAlign={textAlign}>
+              <View style={styles.selectedMoodBanner}>
+                <Text style={styles.selectedMoodBigEmoji}>{selectedMood}</Text>
+              </View>
+              <View style={styles.emojiGrid}>
+                {MOOD_EMOJIS.map((emoji) => {
+                  const isSelected = selectedMood === emoji;
+                  return (
+                    <TouchableOpacity
+                      key={emoji}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: isSelected }}
+                      activeOpacity={0.75}
+                      onPress={() => setSelectedMood(emoji)}
+                      style={[
+                        styles.emojiButton,
+                        {
+                          backgroundColor: isSelected ? colors.glassCardHoverBg : colors.glassThinBg,
+                          borderColor: isSelected ? colors.glassBorderActive : colors.glassBorder,
+                        },
+                      ]}
+                    >
+                      <Text style={styles.emojiItemText}>{emoji}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </FormSection>
           </View>
         )}
 
@@ -704,42 +602,7 @@ export function RegisterWizardComponent({
               </Text>
             </View>
 
-            <View style={{ gap: 8 }}>
-              <Text style={[styles.fieldLabel, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
-                {isRTL ? 'علایق و سرگرمی‌ها (حداقل ۱ مورد)' : 'Interests & Activities (pick at least 1)'}
-              </Text>
-              <View style={[styles.chipsWrap, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                {allInterests.map((interest) => {
-                  const isSelected = selectedInterests.includes(interest);
-                  return (
-                    <TouchableOpacity
-                      key={interest}
-                      activeOpacity={0.78}
-                      onPress={() => toggleInterest(interest)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: isSelected ? 'rgba(244, 114, 182, 0.2)' : colors.glassThinBg,
-                          borderColor: isSelected ? '#ec4899' : colors.glassBorder,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          {
-                            color: isSelected ? '#f472b6' : colors.textSecondary,
-                            fontWeight: isSelected ? '700' : '500',
-                          },
-                        ]}
-                      >
-                        {interest}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+            <RegistrationInterestsSection selected={selectedInterests} onToggle={toggleInterest} />
 
             <RegisterPreviewCard
               username={username}
@@ -843,6 +706,18 @@ export function RegisterWizardComponent({
         </TouchableOpacity>
       </View>
 
+      {Platform.OS === 'ios' && <Modal visible={showBirthPicker} transparent animationType="slide" onRequestClose={() => setShowBirthPicker(false)}>
+        <View style={[styles.dateOverlay, { backgroundColor: colors.overlay }]}>
+          <GlassCard style={styles.dateCard}>
+            <Text style={[styles.searchableTitle, { color: colors.textPrimary, textAlign }]}>{t('edit.datePickerTitle')}</Text>
+            {birthDraft && <DateTimePicker value={birthDraft} mode="date" display="spinner" minimumDate={minimumBirth} maximumDate={maximumBirth} locale={isRTL ? 'fa-IR' : 'en-US'} themeVariant={isDark ? 'dark' : 'light'} accentColor={colors.brandPink} onValueChange={(_event, date) => { if (date) setBirthDraft(date); }} />}
+            <View style={[styles.dateActions, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+              <GlassButton variant="secondary" style={styles.dateAction} onPress={() => setShowBirthPicker(false)}>{t('common.cancel')}</GlassButton>
+              <GlassButton style={styles.dateAction} onPress={() => { if (birthDraft) setBirthDate(formatBirth(birthDraft)); setShowBirthPicker(false); }}>{t('edit.dateConfirm')}</GlassButton>
+            </View>
+          </GlassCard>
+        </View>
+      </Modal>}
       <CityPickerSheet
         open={citySheetOpen}
         selectedCityId={selectedCity?.id ?? null}
@@ -864,6 +739,10 @@ export function RegisterWizardComponent({
 }
 
 const styles = StyleSheet.create({
+  dateOverlay: { flex: 1, justifyContent: 'flex-end' },
+  dateCard: { padding: 20, gap: 12 },
+  dateActions: { gap: 12 },
+  dateAction: { flex: 1 },
   root: {
     flex: 1,
   },
@@ -883,56 +762,10 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     lineHeight: 20,
   },
-  fieldLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  avatarSection: {
-    alignItems: 'center',
-    marginVertical: 12,
-  },
-  avatarHeroWrapper: {
-    position: 'relative',
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    borderWidth: 2.5,
-    borderColor: '#ec4899',
-    overflow: 'visible',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  avatarHeroImg: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 48,
-  },
-  avatarPlaceholder: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarCameraBadge: {
-    position: 'absolute',
-    bottom: -2,
-    right: -2,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2.5,
-  },
-  avatarHint: {
-    fontSize: 12,
-    marginTop: 10,
+  stepLabel: {
+    fontSize: 11,
     fontWeight: '600',
+    marginTop: 7,
   },
   verifyBadgeBtn: {
     paddingHorizontal: 10,
@@ -1044,20 +877,6 @@ const styles = StyleSheet.create({
   },
   emojiItemText: {
     fontSize: 24,
-  },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  chipText: {
-    fontSize: 12,
   },
   termsRow: {
     flexDirection: 'row',

@@ -1,15 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
-} from 'react-native';
+
 import { GlassSheet } from '@/src/components/common/Overlays';
-import { GlassButton } from '@/src/components/glass';
-import { useTheme } from '@/src/lib/theme';
+import { CodeEntry } from './AuthStep';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { parseGrpcError } from '@/src/services/grpc';
@@ -30,7 +22,6 @@ export function VerifyContactSheet({
   onVerified,
   onClose,
 }: VerifyContactSheetProps) {
-  const { colors } = useTheme();
   const { t, isRTL, language } = useI18n();
   const { showToast } = useToast();
 
@@ -105,90 +96,9 @@ export function VerifyContactSheet({
   };
 
   return (
-    <GlassSheet
-      open={open}
-      onClose={onClose}
-      title={isRTL ? 'تایید ایمیل / موبایل' : 'Verify Contact'}
-    >
-      <View style={styles.content}>
-        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-          {isRTL
-            ? `کد ۶ رقمی ارسال‌شده به ${identifier} را وارد کنید:`
-            : `Enter the 6-digit code sent to ${identifier}:`}
-        </Text>
-
-        <TextInput
-          value={code}
-          onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
-          placeholder="000000"
-          placeholderTextColor={colors.textTertiary}
-          keyboardType="numeric"
-          maxLength={6}
-          style={[styles.otpInput, { color: colors.textPrimary, borderColor: colors.glassBorder }]}
-        />
-
-        <GlassButton
-          variant="primary"
-          fullWidth
-          disabled={code.length < 6 || isVerifying || isSending}
-          onPress={handleVerify}
-        >
-          {isVerifying ? (
-            <ActivityIndicator size="small" color="#ffffff" />
-          ) : (
-            t('auth.verify')
-          )}
-        </GlassButton>
-
-        <TouchableOpacity
-          activeOpacity={0.7}
-          disabled={resendTimer > 0 || isSending}
-          onPress={sendOtp}
-          style={styles.resendBtn}
-        >
-          <Text
-            style={[
-              styles.resendText,
-              { color: resendTimer > 0 ? colors.textTertiary : colors.textPrimary },
-            ]}
-          >
-            {isSending
-              ? t('common.loading')
-              : resendTimer > 0
-                ? `${t('auth.resendCode')} (${resendTimer}s)`
-                : t('auth.resendCode')}
-          </Text>
-        </TouchableOpacity>
-      </View>
+    <GlassSheet open={open} onClose={onClose} title={t('auth.verifyContact')}>
+      <CodeEntry value={code} onChange={setCode} identifier={identifier} busy={isSending || isVerifying}
+        seconds={resendTimer} onSubmit={handleVerify} submitLabel={t('auth.confirmCode')} onResend={sendOtp} />
     </GlassSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  content: {
-    gap: 16,
-    paddingBottom: 8,
-  },
-  subtitle: {
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  otpInput: {
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: 12,
-    textAlign: 'center',
-    borderWidth: 1,
-    borderRadius: 18,
-    paddingVertical: 12,
-  },
-  resendBtn: {
-    alignSelf: 'center',
-    paddingVertical: 6,
-  },
-  resendText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-});

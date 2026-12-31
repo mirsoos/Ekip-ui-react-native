@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GlassInput, FrostedGlass } from '@/src/components/glass';
+import { GlassInput, GlassButton } from '@/src/components/glass';
+import { FormField, FormSection } from '@/src/components/common/FormLayout';
 import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { LanguageSwitcherPill } from '@/src/components/common/LanguageSwitcherPill';
 import { FloatingGlassHeader } from '@/src/components/common/FloatingGlassHeader';
 import { SocialAuthRow } from './SocialAuthRow';
-import { useTheme } from '@/src/lib/theme';
+import { spacing, typography, useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
-import { useToast } from '@/src/lib/ToastContext';
-import { HEADER_METRICS, getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
+import { getSinglePillContentPaddingTop } from '@/src/lib/headerLayout';
 import { parseGrpcError } from '@/src/services/grpc';
 import { useAuthStore } from '@/src/store/authStore';
 import {
@@ -37,9 +37,8 @@ export function LoginForm({
   onForgotPassword?: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useTheme();
-  const { t, isRTL, language } = useI18n();
-  const { showToast } = useToast();
+  const { colors } = useTheme();
+  const { t, isRTL, language, textAlign } = useI18n();
   const completeAuth = useAuthStore((s) => s.completeAuth);
 
   const [loginMethod, setLoginMethod] = useState<LoginMethod>('username');
@@ -88,7 +87,6 @@ export function LoginForm({
     } catch (err) {
       const parsed = parseGrpcError(err, language);
       setErrorMessage(parsed.message);
-      showToast(parsed.message, 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -114,169 +112,95 @@ export function LoginForm({
     } catch (err) {
       const parsed = parseGrpcError(err, language);
       setErrorMessage(parsed.message);
-      showToast(parsed.message, 'error');
     } finally {
       setIsSendingOtp(false);
     }
   };
 
+  const options = [
+    { label: t('auth.tabUsername'), value: 'username' },
+    { label: t('auth.tabEmail'), value: 'email' },
+    { label: t('auth.tabPhone'), value: 'phone' },
+  ] as const;
+  const field = {
+    username: { value: username, update: setUsername, icon: 'User', placeholder: t('auth.usernamePlaceholder'), keyboard: 'default' },
+    email: { value: email, update: setEmail, icon: 'Mail', placeholder: t('auth.emailPlaceholder'), keyboard: 'email-address' },
+    phone: { value: phone, update: setPhone, icon: 'Phone', placeholder: t('auth.phonePlaceholder'), keyboard: 'phone-pad' },
+  } as const;
+  const current = field[loginMethod];
+  const busy = isSubmitting || isSendingOtp;
+  const layout = { colors, textAlign };
+
   return (
     <View style={styles.root}>
-      <FloatingGlassHeader
-        animated
-        onBack={onBack}
-        title={t('auth.loginTitle')}
-        trailing={<LanguageSwitcherPill />}
-      />
-
+      <FloatingGlassHeader animated onBack={onBack} title={t('auth.login')} trailing={<LanguageSwitcherPill />} />
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets={true}
-        contentContainerStyle={[
-          styles.container,
-          {
-            paddingTop: getSinglePillContentPaddingTop(insets.top),
-            paddingHorizontal: HEADER_METRICS.buttonOffset,
-            paddingBottom: 120 + insets.bottom,
-          },
-        ]}
+        automaticallyAdjustKeyboardInsets
+        contentContainerStyle={[styles.container, {
+          paddingTop: getSinglePillContentPaddingTop(insets.top),
+          paddingBottom: spacing.xxl + insets.bottom,
+        }]}
       >
-        <Text style={[styles.heading, { color: colors.textPrimary, textAlign: isRTL ? 'right' : 'left' }]}>
-          {t('auth.loginTitle')}
-        </Text>
-        <Text style={[styles.subheading, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
-          {t('auth.loginSubtitle')}
-        </Text>
-
-        <View style={{ marginTop: 20 }}>
-          <TactileSegmented
-            options={[
-              { label: t('auth.tabUsername'), value: 'username' },
-              { label: t('auth.tabEmail'), value: 'email' },
-              { label: t('auth.tabPhone'), value: 'phone' },
-            ]}
-            value={loginMethod}
-            onChange={(v) => {
+        <FormSection {...layout} title={t('auth.loginTitle')} subtitle={t('auth.loginSubtitle')}>
+          <View pointerEvents={busy ? 'none' : 'auto'}>
+            <TactileSegmented options={[...options]} value={loginMethod} onChange={value => {
+              if (busy) return;
               setErrorMessage(null);
-              setLoginMethod(v as LoginMethod);
-            }}
-          />
-        </View>
-
-        <View style={{ gap: 12, marginTop: 16 }}>
-          <View key={loginMethod} className="animate-raise">
-            {loginMethod === 'username' && (
-              <GlassInput
-                icon="User"
-                placeholder={t('auth.usernamePlaceholder')}
-                value={username}
-                onChangeText={setUsername}
-                autoCapitalize="none"
-              />
-            )}
-            {loginMethod === 'email' && (
-              <GlassInput
-                icon="Mail"
-                placeholder={t('auth.emailPlaceholder')}
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-            )}
-            {loginMethod === 'phone' && (
-              <GlassInput
-                icon="Phone"
-                placeholder={t('auth.phonePlaceholder')}
-                value={phone}
-                onChangeText={setPhone}
-                keyboardType="phone-pad"
-              />
-            )}
+              setLoginMethod(value as LoginMethod);
+            }} />
           </View>
-
-          <GlassInput
-            icon="Lock"
-            placeholder={t('auth.passwordPlaceholder')}
-            value={password}
-            onChangeText={setPassword}
-            secure
-          />
-
+          <FormField {...layout} label={options.find(option => option.value === loginMethod)!.label}>
+            <GlassInput
+              key={loginMethod}
+              icon={current.icon}
+              placeholder={current.placeholder}
+              keyboardType={current.keyboard}
+              autoCapitalize="none"
+              editable={!busy}
+              value={current.value}
+              onChangeText={value => { setErrorMessage(null); current.update(value); }}
+            />
+          </FormField>
+          <FormField {...layout} label={t('auth.password')}>
+            <GlassInput
+              icon="Lock"
+              secure
+              editable={!busy}
+              autoCapitalize="none"
+              value={password}
+              onChangeText={value => { setErrorMessage(null); setPassword(value); }}
+              onSubmitEditing={handlePasswordLogin}
+              returnKeyType="go"
+            />
+            {onForgotPassword && (
+              <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={onForgotPassword}
+                style={[styles.forgot, { alignSelf: isRTL ? 'flex-start' : 'flex-end' }]}>
+                <Text style={[typography.caption, { color: colors.brandPink }]}>{t('auth.forgotPassword')}</Text>
+              </TouchableOpacity>
+            )}
+          </FormField>
           {errorMessage && (
-            <Text style={[styles.errorText, { textAlign: isRTL ? 'right' : 'left' }]}>
+            <Text accessibilityRole="alert" style={[typography.body, { color: colors.danger, textAlign }]}>
               {errorMessage}
             </Text>
           )}
-
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={onForgotPassword}
-            style={{ alignSelf: isRTL ? 'flex-start' : 'flex-end', marginTop: 2 }}
-          >
-            <Text style={[styles.forgotText, { color: colors.textSecondary }]}>
-              {t('auth.forgotPassword')}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={handlePasswordLogin}
-            disabled={!canSubmitPassword}
-            style={[
-              styles.submitButton,
-              {
-                borderColor: colors.glassBorderStrong,
-                opacity: canSubmitPassword ? 1 : 0.5,
-                marginTop: 10,
-              },
-            ]}
-          >
-            <FrostedGlass
-              borderRadius={36}
-              marginWidth={16}
-              scale={36}
-              blurDeviation={2.0}
-              overlayOpacity={isDark ? 0.08 : 0.15}
-              style={StyleSheet.absoluteFill}
-            />
-            <View style={styles.buttonContent}>
-              {isSubmitting ? (
-                <ActivityIndicator size="small" color={colors.textPrimary} />
-              ) : (
-                <Text style={[styles.submitText, { color: colors.textPrimary }]}>
-                  {t('auth.loginSubmit')}
-                </Text>
-              )}
-            </View>
-          </TouchableOpacity>
-
-          {(loginMethod === 'email' || loginMethod === 'phone') && (
-            <TouchableOpacity
-              activeOpacity={0.75}
-              onPress={handleOtpLogin}
-              disabled={!canRequestOtp}
-              style={[styles.otpBtn, { opacity: canRequestOtp ? 1 : 0.45 }]}
-            >
-              {isSendingOtp ? (
-                <ActivityIndicator size="small" color={colors.textSecondary} />
-              ) : (
-                <Text style={[styles.otpBtnText, { color: colors.textSecondary }]}>
-                  {isRTL ? 'ورود با کد یک‌بارمصرف (OTP)' : 'Sign in with One-Time Code (OTP)'}
-                </Text>
-              )}
-            </TouchableOpacity>
+          <GlassButton size="lg" fullWidth disabled={!canSubmitPassword} onPress={handlePasswordLogin}>
+            {t(isSubmitting ? 'auth.signingIn' : 'auth.loginSubmit')}
+          </GlassButton>
+          {loginMethod !== 'username' && (
+            <GlassButton variant="secondary" fullWidth disabled={!canRequestOtp} onPress={handleOtpLogin}>
+              {t(isSendingOtp ? 'auth.sendingLoginCode' : 'auth.loginWithCode')}
+            </GlassButton>
           )}
-        </View>
-
+        </FormSection>
         <View style={styles.dividerRow}>
-          <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
-          <Text style={[styles.dividerText, { color: colors.textTertiary }]}>{t('auth.or')}</Text>
-          <View style={[styles.dividerLine, { backgroundColor: colors.divider }]} />
+          <View style={[styles.line, { backgroundColor: colors.divider }]} />
+          <Text style={[typography.caption, { color: colors.textSecondary }]}>{t('auth.or')}</Text>
+          <View style={[styles.line, { backgroundColor: colors.divider }]} />
         </View>
-
         <SocialAuthRow onSelect={onOAuth} />
       </ScrollView>
     </View>
@@ -284,78 +208,9 @@ export function LoginForm({
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  container: {
-    paddingHorizontal: 24,
-    paddingTop: 16,
-    paddingBottom: 40,
-  },
-  heading: {
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-  },
-  subheading: {
-    fontSize: 14,
-    marginTop: 6,
-    lineHeight: 20,
-  },
-  forgotText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  errorText: {
-    color: '#ef4444',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  submitButton: {
-    position: 'relative',
-    height: 52,
-    borderRadius: 36,
-    borderWidth: 1,
-    overflow: 'visible',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.35,
-    shadowRadius: 28,
-    elevation: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  buttonContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 10,
-  },
-  submitText: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  otpBtn: {
-    alignSelf: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-  },
-  otpBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 24,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-  },
-  dividerText: {
-    fontSize: 11,
-    marginHorizontal: 10,
-    textTransform: 'uppercase',
-  },
+  root: { flex: 1 },
+  container: { paddingHorizontal: spacing.screenPadding, gap: spacing.lg },
+  forgot: { paddingVertical: spacing.sm },
+  dividerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  line: { flex: 1, height: StyleSheet.hairlineWidth },
 });

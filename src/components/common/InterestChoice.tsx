@@ -1,12 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Animated,
-  Platform,
-  StyleSheet,
-  TouchableOpacity,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
+import { Animated, Platform, StyleSheet, TouchableOpacity, type StyleProp, type ViewStyle } from 'react-native';
 import { Icon, type IconName } from '@/src/lib/icons';
 import { radii, spacing, useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
@@ -39,18 +32,12 @@ export function InterestChoice({
   };
 
   return (
-    <Animated.View
-      style={[
-        styles.option,
-        style,
-        {
-          transform: [{ scale }],
-          flexDirection: isRTL ? 'row-reverse' : 'row',
-          backgroundColor: selected ? colors.glassCardHoverBg : colors.glassThinBg,
-          borderColor: selected ? colors.glassBorderActive : colors.glassBorder,
-        },
-      ]}
-    >
+    <Animated.View style={[styles.option, style, {
+      transform: [{ scale }],
+      flexDirection: isRTL ? 'row-reverse' : 'row',
+      backgroundColor: selected ? colors.glassCardHoverBg : colors.glassThinBg,
+      borderColor: selected ? colors.glassBorderActive : colors.glassBorder,
+    }]}>
       <TouchableOpacity
         accessibilityRole="checkbox"
         accessibilityLabel={label}
@@ -60,10 +47,7 @@ export function InterestChoice({
         style={[styles.content, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
       >
         <Icon name={icon} size={17} color={selected ? colors.brandPink : colors.textTertiary} />
-        <Animated.Text
-          numberOfLines={1}
-          style={[styles.label, { color: selected ? colors.textPrimary : colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}
-        >
+        <Animated.Text numberOfLines={1} style={[styles.label, { color: selected ? colors.textPrimary : colors.textSecondary, textAlign: isRTL ? 'right' : 'left' }]}>
           {label}
         </Animated.Text>
         {selected ? <Icon name="Check" size={16} color={colors.brandPink} /> : null}
@@ -73,22 +57,7 @@ export function InterestChoice({
 }
 
 const styles = StyleSheet.create({
-  content: {
-    flex: 1,
-    minHeight: 40,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.xs,
-  },
-  option: {
-    minHeight: 48,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.md,
-    borderWidth: 1,
-  },
-  label: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-  },
+  content: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  option: { minHeight: 48, paddingHorizontal: spacing.sm, borderRadius: radii.md, borderWidth: 1 },
+  label: { flex: 1, fontSize: 12, fontWeight: '600' },
 });
