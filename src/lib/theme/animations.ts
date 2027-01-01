@@ -12,6 +12,7 @@ export const animationDurations = {
   toastFade: 240,
   modalEntrance: 340,
   pressFeedback: 120,
+  refreshRotation: 850,
 } as const;
 
 export const animationEasings = {

@@ -1,6 +1,6 @@
 // --- START OF FILE ChatScreens.tsx ---
 
-import React, { useRef, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, { useEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import {
   View,
   FlatList,
@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/src/store/authStore';
 import {
   getConversationListGeneration,
+  invalidateConversationList,
   subscribeConversationListGeneration,
   useConversationPages,
   useConversationSummary,
@@ -26,6 +27,9 @@ import { ChatListItemSkeleton } from '@/src/components/common';
 import { useI18n } from '@/src/lib/i18n';
 import { spacing, sharedStyles } from '@/src/lib/theme';
 import { getMultiRowContentPaddingTop } from '@/src/lib/headerLayout';
+import { usePullToRefresh } from '@/src/lib/usePullToRefresh';
+import { useAnimatedRef } from 'react-native-reanimated';
+import { PullRefreshFrame } from '@/src/components/common/PullRefreshIndicator';
 import type { Conversation } from '@/src/types/database';
 
 const extractConversationKey = (conversation: Conversation) => conversation.id;
@@ -56,6 +60,7 @@ export function ChatListScreenComponent({
   const [cursorGeneration, setCursorGeneration] = React.useState(generation);
   const activeCursors = cursorGeneration === generation ? cursors : [undefined];
   const pageQueries = useConversationPages(userId, activeCursors);
+  const refresh = usePullToRefresh(userId, useCallback(() => invalidateConversationList(userId), [userId]));
   const conversations = useMemo(() => {
     const seen = new Set<string>();
     return pageQueries.flatMap((query) => query.data?.items ?? []).filter((item) => {
@@ -70,7 +75,7 @@ export function ChatListScreenComponent({
   const listIsLoading = isLoading || Boolean(pageQueries[0]?.isLoading);
   const { t } = useI18n();
 
-  const flatListRef = useRef<FlatList<Conversation>>(null);
+  const flatListRef = useAnimatedRef<FlatList<Conversation>>();
   const initialOffset = useMemo(
     () => (initialScrollOffset > 0 ? { x: 0, y: initialScrollOffset } : undefined),
     [initialScrollOffset]
@@ -78,7 +83,7 @@ export function ChatListScreenComponent({
 
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      onScrollOffsetChange?.(e.nativeEvent.contentOffset.y);
+      onScrollOffsetChange?.(Math.max(0, e.nativeEvent.contentOffset.y));
     },
     [onScrollOffsetChange]
   );
@@ -90,7 +95,7 @@ export function ChatListScreenComponent({
       }, 20);
       return () => clearTimeout(timer);
     }
-  }, [initialScrollOffset]);
+  }, [flatListRef, initialScrollOffset]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -118,14 +123,14 @@ export function ChatListScreenComponent({
 
   const handleEndReached = useCallback(() => {
     const nextCursor = lastPage?.nextCursor;
-    if (storeHasMore && !queryIsLoading && nextCursor) {
+    if (!refresh.refreshing && storeHasMore && !queryIsLoading && nextCursor) {
       setCursorGeneration(generation);
       setCursors((current) => {
         const base = cursorGeneration === generation ? current : [undefined];
         return base.includes(nextCursor) ? base : [...base, nextCursor];
       });
     }
-  }, [lastPage?.nextCursor, queryIsLoading, storeHasMore, generation, cursorGeneration]);
+  }, [lastPage?.nextCursor, queryIsLoading, storeHasMore, generation, cursorGeneration, refresh.refreshing]);
 
   const contentContainerStyle = useMemo(
     () => [
@@ -163,25 +168,30 @@ export function ChatListScreenComponent({
 
   return (
     <View style={styles.container}>
-      <FlatList
-        ref={flatListRef}
-        contentOffset={initialOffset}
-        onScroll={handleScroll}
-        scrollEventThrottle={100}
-        data={listIsLoading ? [] : filtered}
-        keyExtractor={extractConversationKey}
-        renderItem={renderItem}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={contentContainerStyle}
-        initialNumToRender={6}
-        maxToRenderPerBatch={6}
-        updateCellsBatchingPeriod={50}
-        windowSize={5}
-        removeClippedSubviews={Platform.OS === 'android'}
-        ListEmptyComponent={emptyComponent}
-        onEndReached={handleEndReached}
-        onEndReachedThreshold={0.4}
-      />
+      <PullRefreshFrame listRef={flatListRef} {...refresh}>
+        <FlatList
+          ref={flatListRef}
+          contentOffset={initialOffset}
+          scrollEventThrottle={100}
+          bounces={false}
+          overScrollMode="never"
+          contentInsetAdjustmentBehavior="never"
+          onScroll={handleScroll}
+          data={listIsLoading ? [] : filtered}
+          keyExtractor={extractConversationKey}
+          renderItem={renderItem}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={contentContainerStyle}
+          initialNumToRender={6}
+          maxToRenderPerBatch={6}
+          updateCellsBatchingPeriod={50}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          ListEmptyComponent={emptyComponent}
+          onEndReached={handleEndReached}
+          onEndReachedThreshold={0.4}
+        />
+      </PullRefreshFrame>
     </View>
   );
 }

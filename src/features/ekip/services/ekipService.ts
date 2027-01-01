@@ -389,6 +389,11 @@ export interface CreateEkipInput {
   hostCompanionUserIds?: string[];
 }
 
+async function resolveFeedEntry(dto: EkipFeedItemGrpcDto): Promise<EkipFeedEntry> {
+  const coverUrl = await mediaService.resolveMediaUrl(dto.coverMediaAssetId);
+  return mapFeedItemToEntry(dto, coverUrl);
+}
+
 export const ekipService = {
   async getUserEkips(params: {
     targetUserId: string;
@@ -413,6 +418,12 @@ export const ekipService = {
     };
   },
 
+  async getFeaturedEkips(cityId: string): Promise<Group[]> {
+    const { items } = await grpcClients.ekip.getFeaturedEkips({ cityId });
+    const entries = await Promise.all(items.map(resolveFeedEntry));
+    return entries.map(({ group }) => group);
+  },
+
   async getEkipFeed(params: {
     cityId: string;
     category?: GroupCategory | 'all';
@@ -435,12 +446,7 @@ export const ekipService = {
       pageSize: params.pageSize ?? 20,
     });
 
-    const items = await Promise.all(
-      res.items.map(async (dto) => {
-        const coverUrl = await mediaService.resolveMediaUrl(dto.coverMediaAssetId);
-        return mapFeedItemToEntry(dto, coverUrl);
-      })
-    );
+    const items = await Promise.all(res.items.map(resolveFeedEntry));
 
     return {
       items,

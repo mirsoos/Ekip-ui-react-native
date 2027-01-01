@@ -1,6 +1,6 @@
 // --- START OF FILE DiscoverScreen.tsx ---
 
-import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import {
@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EkipCard } from '@/src/features/ekip/components/EkipCard';
-import { ekipFeedOptions, ekipQueryKeys } from '@/src/features/ekip/services/ekipQueries';
+import { ekipFeedOptions, ekipQueryKeys, featuredEkipsOptions } from '@/src/features/ekip/services/ekipQueries';
 import { GlassEmpty, GlassButton } from '@/src/components/glass';
 import { AIAssistantBanner } from '../components/AIAssistantBanner';
 import { CommunityMembersRow } from '../components/CommunityMembersRow';
@@ -33,6 +33,9 @@ import { getMultiRowContentPaddingTop } from '@/src/lib/headerLayout';
 import { locationService } from '@/src/services/location/locationService';
 import { useAuthStore } from '@/src/store/authStore';
 import { queryClient } from '@/src/services/queryClient';
+import { usePullToRefresh } from '@/src/lib/usePullToRefresh';
+import { useAnimatedRef } from 'react-native-reanimated';
+import { PullRefreshFrame } from '@/src/components/common/PullRefreshIndicator';
 import { useUserStore } from '@/src/store/userStore';
 import type { Group, Profile } from '@/src/types/database';
 import type { CitySearchItemGrpcDto } from '@/src/services/grpc/generated/location_pb';
@@ -113,7 +116,7 @@ export const DiscoverScreen = React.memo(
     const [debouncedUserQuery, setDebouncedUserQuery] = useState('');
     const [selectedCityId, setSelectedCityId] = useState<string | null>(meCityId ?? null);
 
-    const flatListRef = useRef<FlatList<Group>>(null);
+    const flatListRef = useAnimatedRef<FlatList<Group>>();
     const initialOffset = useMemo(
       () => (initialScrollOffset > 0 ? { x: 0, y: initialScrollOffset } : undefined),
       [initialScrollOffset]
@@ -121,7 +124,7 @@ export const DiscoverScreen = React.memo(
 
     const handleScroll = useCallback(
       (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-        onScrollOffsetChange?.(e.nativeEvent.contentOffset.y);
+        onScrollOffsetChange?.(Math.max(0, e.nativeEvent.contentOffset.y));
       },
       [onScrollOffsetChange]
     );
@@ -133,7 +136,7 @@ export const DiscoverScreen = React.memo(
         }, 20);
         return () => clearTimeout(timer);
       }
-    }, [initialScrollOffset]);
+    }, [flatListRef, initialScrollOffset]);
 
     const [showFilters, setShowFilters] = useState(false);
     const [categoryFilter, setCategoryFilter] = useState<'all' | 'work' | 'entertainment'>('all');
@@ -209,6 +212,7 @@ export const DiscoverScreen = React.memo(
     }, []);
 
     const effectiveCityId = cityFilter !== 'all' ? cityFilter : selectedCityId;
+    const { data: featuredEkips } = useQuery(featuredEkipsOptions(meId, effectiveCityId ?? ''));
     const feedIdentity = `${meId}:${effectiveCityId ?? ''}:${categoryFilter}`;
     const feedCursors = useMemo(
       () => feedPages.identity === feedIdentity ? feedPages.cursors : [undefined],
@@ -246,48 +250,50 @@ export const DiscoverScreen = React.memo(
       return [...new Set(terms.filter(Boolean))].slice(0, 8);
     }, [cityTrendItems, cityTrendsError, popularQueries, popularQueriesError]);
 
-    useFocusEffect(useCallback(() => {
+    const reloadDiscover = useCallback(async () => {
       if (!meId || !effectiveCityId) return;
       setFeedPages({ identity: feedIdentity, cursors: [undefined] });
-      void queryClient.refetchQueries({
-        queryKey: ekipQueryKeys.feed(meId, {
-          cityId: effectiveCityId,
-          category: categoryFilter,
-          pageSize: 20,
-        }),
+      const params = { cityId: effectiveCityId, category: categoryFilter, pageSize: 20 };
+      // Later pages must be fetched again using the cursors from the new feed.
+      await queryClient.invalidateQueries({
+        queryKey: [...ekipQueryKeys.feedPrefix(meId), params],
+        refetchType: 'none',
+      });
+      const keys = [
+        ekipQueryKeys.feed(meId, params),
+        ekipQueryKeys.featured(meId, effectiveCityId),
+        trendQueryKeys.cityTrends(meId, effectiveCityId, 6),
+        trendQueryKeys.popularSearchQueries(meId, effectiveCityId, 6),
+      ];
+      await Promise.all(keys.map(queryKey => queryClient.refetchQueries({ queryKey, exact: true, type: 'active' })));
+    }, [categoryFilter, effectiveCityId, feedIdentity, meId]);
+
+    const reloadSearch = useCallback(async () => {
+      if (!meId || debouncedUserQuery.length < 3) return;
+      await queryClient.refetchQueries({
+        queryKey: profileQueryKeys.searchUsers(meId, { query: debouncedUserQuery, pageSize: 6 }),
         exact: true,
         type: 'active',
       });
-      void queryClient.refetchQueries({
-        queryKey: trendQueryKeys.cityTrends(meId, effectiveCityId, 6),
-        exact: true,
-        type: 'active',
-      });
-      void queryClient.refetchQueries({
-        queryKey: trendQueryKeys.popularSearchQueries(meId, effectiveCityId, 6),
-        exact: true,
-        type: 'active',
-      });
-      const query = search.trim();
-      if (query.length >= 3) {
-        void queryClient.refetchQueries({
-          queryKey: profileQueryKeys.searchUsers(meId, { query, pageSize: 6 }),
-          exact: true,
-          type: 'active',
-        });
-      }
-    }, [categoryFilter, effectiveCityId, feedIdentity, meId, search]));
+    }, [debouncedUserQuery, meId]);
+
+    useFocusEffect(useCallback(() => { void reloadDiscover(); }, [reloadDiscover]));
+    useFocusEffect(useCallback(() => { void reloadSearch(); }, [reloadSearch]));
+    const refresh = usePullToRefresh(feedIdentity, useCallback(
+      () => Promise.all([reloadDiscover(), reloadSearch()]),
+      [reloadDiscover, reloadSearch]
+    ));
 
     const handleLoadMore = useCallback(() => {
-      if (!nextCursor || !hasMore || isLoadingMore || !effectiveCityId || feedCursors.includes(nextCursor)) return;
+      if (refresh.refreshing || !nextCursor || !hasMore || isLoadingMore || !effectiveCityId || feedCursors.includes(nextCursor)) return;
       setFeedPages({ identity: feedIdentity, cursors: [...feedCursors, nextCursor] });
-    }, [effectiveCityId, feedCursors, feedIdentity, hasMore, isLoadingMore, nextCursor]);
+    }, [refresh.refreshing, effectiveCityId, feedCursors, feedIdentity, hasMore, isLoadingMore, nextCursor]);
 
     const handleScrollInternal = useCallback(
       (e: NativeSyntheticEvent<NativeScrollEvent>) => {
         handleScroll(e);
         const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-        if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 200) {
+        if (contentOffset.y >= 0 && contentOffset.y + layoutMeasurement.height >= contentSize.height - 200) {
           handleLoadMore();
         }
       },
@@ -384,8 +390,6 @@ export const DiscoverScreen = React.memo(
       [relationStatusById, userResults]
     );
 
-    // Populated only by the dedicated featured-ekips source when it becomes available.
-    const featuredEkips = useMemo<Group[]>(() => [], []);
     const otherProfiles = useMemo(
       () => profiles.filter((p) => p.id !== 'me').slice(0, 6),
       [profiles]
@@ -413,7 +417,7 @@ export const DiscoverScreen = React.memo(
           <AIAssistantBanner onPress={onOpenAI} />
           <DiscoverTrendsRow terms={trendingTerms} onSelect={handleSelectTrend} />
 
-          {featuredEkips.length > 0 ? (
+          {featuredEkips?.length ? (
             <View style={styles.sectionWrap}>
               <View style={[styles.sectionHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
                 <Text
@@ -544,27 +548,32 @@ export const DiscoverScreen = React.memo(
 
     return (
       <View style={styles.container}>
-        <FlatList<Group>
-          ref={flatListRef}
-          contentOffset={initialOffset}
-          onScroll={handleScrollInternal}
-          scrollEventThrottle={100}
-          data={showLoading ? [] : filtered}
-          renderItem={renderGroup}
-          ItemSeparatorComponent={GroupCardSeparator}
-          keyExtractor={keyExtractor}
-          initialNumToRender={4}
-          maxToRenderPerBatch={4}
-          updateCellsBatchingPeriod={50}
-          windowSize={5}
-          removeClippedSubviews={Platform.OS === 'android'}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={contentContainerStyle}
-          ListHeaderComponent={listHeader}
-          ListEmptyComponent={listEmptyComponent}
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.4}
-        />
+        <PullRefreshFrame listRef={flatListRef} {...refresh}>
+          <FlatList<Group>
+            ref={flatListRef}
+            contentOffset={initialOffset}
+            scrollEventThrottle={100}
+            bounces={false}
+            overScrollMode="never"
+            contentInsetAdjustmentBehavior="never"
+            onScroll={handleScrollInternal}
+            data={showLoading ? [] : filtered}
+            renderItem={renderGroup}
+            ItemSeparatorComponent={GroupCardSeparator}
+            keyExtractor={keyExtractor}
+            initialNumToRender={4}
+            maxToRenderPerBatch={4}
+            updateCellsBatchingPeriod={50}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={contentContainerStyle}
+            ListHeaderComponent={listHeader}
+            ListEmptyComponent={listEmptyComponent}
+            onEndReached={handleLoadMore}
+            onEndReachedThreshold={0.4}
+          />
+        </PullRefreshFrame>
 
         <DiscoverFilterSheet
           open={showFilters}

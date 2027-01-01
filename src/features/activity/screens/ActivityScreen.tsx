@@ -1,6 +1,6 @@
 // --- START OF FILE ActivityScreen.tsx ---
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import {
@@ -26,6 +26,9 @@ import { useTheme, colors as themeColors, spacing, radii, sharedStyles } from '@
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { getMultiRowContentPaddingTop } from '@/src/lib/headerLayout';
+import { usePullToRefresh } from '@/src/lib/usePullToRefresh';
+import { useAnimatedRef } from 'react-native-reanimated';
+import { PullRefreshFrame } from '@/src/components/common/PullRefreshIndicator';
 import { parseGrpcError } from '@/src/services/grpc';
 import { useAuthStore } from '@/src/store/authStore';
 import { queryClient } from '@/src/services/queryClient';
@@ -152,7 +155,7 @@ export function ActivityScreenComponent({
     }));
   }, [myApplicationCursors]);
 
-  const flatListRef = useRef<FlatList<Group | MyEkipApplication>>(null);
+  const flatListRef = useAnimatedRef<FlatList<Group | MyEkipApplication>>();
   const initialOffset = useMemo(
     () => (initialScrollOffset > 0 ? { x: 0, y: initialScrollOffset } : undefined),
     [initialScrollOffset]
@@ -160,7 +163,7 @@ export function ActivityScreenComponent({
 
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      onScrollOffsetChange?.(e.nativeEvent.contentOffset.y);
+      onScrollOffsetChange?.(Math.max(0, e.nativeEvent.contentOffset.y));
     },
     [onScrollOffsetChange]
   );
@@ -172,7 +175,7 @@ export function ActivityScreenComponent({
       }, 20);
       return () => clearTimeout(timer);
     }
-  }, [initialScrollOffset]);
+  }, [flatListRef, initialScrollOffset]);
 
   const [showRequests, setShowRequests] = useState(false);
   const [requestsGroupId, setRequestsGroupId] = useState<string | null>(null);
@@ -191,28 +194,33 @@ export function ActivityScreenComponent({
     ...ekipMembersOptions(meId, { ekipId: membersGroupId ?? '', pageSize: 50 }),
     enabled: Boolean(meId && showMembers && membersGroupId),
   });
-  useFocusEffect(useCallback(() => {
+  const reloadTab = useCallback(async () => {
     if (!meId) return;
     if (activeTab === 'requested') {
-      setPageCursors((state) => ({ ...state, applications: [undefined] }));
-      void queryClient.invalidateQueries({ queryKey: ekipQueryKeys.myApplications(meId, { pageSize: 20 }), exact: true, refetchType: 'active' });
-    } else if (activeTab === 'created') {
-      setPageCursors((state) => ({ ...state, created: [undefined] }));
-      void queryClient.invalidateQueries({
-        queryKey: ekipQueryKeys.userEkips(meId, { targetUserId: meId, roleFilter: EkipMemberRole.HOST, pageSize: 20 }),
-        exact: true, refetchType: 'active',
-      });
-    } else if (activeTab === 'joined') {
-      setPageCursors((state) => ({ ...state, joined: [undefined] }));
-      void queryClient.invalidateQueries({
-        queryKey: ekipQueryKeys.userEkips(meId, { targetUserId: meId, roleFilter: EkipMemberRole.PARTICIPANT, pageSize: 20 }),
-        exact: true, refetchType: 'active',
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ekipQueryKeys.userEkips(meId, { targetUserId: meId, roleFilter: EkipMemberRole.HOST_COMPANION, pageSize: 20 }),
-        exact: true, refetchType: 'active',
-      });
+      setPageCursors(state => ({ ...state, applications: [undefined] }));
+      await queryClient.invalidateQueries({ queryKey: ekipQueryKeys.myApplicationsPrefix(meId), refetchType: 'none' });
+      await queryClient.refetchQueries({ queryKey: ekipQueryKeys.myApplications(meId, { pageSize: 20 }), exact: true });
+      return;
     }
+
+    const roles = activeTab === 'joined'
+      ? [EkipMemberRole.PARTICIPANT, EkipMemberRole.HOST_COMPANION]
+      : [EkipMemberRole.HOST];
+    setPageCursors(state => ({ ...state, [activeTab]: [undefined] }));
+    await Promise.all(roles.map(async roleFilter => {
+      const params = { targetUserId: meId, roleFilter, pageSize: 20 };
+      await queryClient.invalidateQueries({
+        queryKey: [...ekipQueryKeys.userEkipsPrefix(meId), params],
+        refetchType: 'none',
+      });
+      await queryClient.refetchQueries({ queryKey: ekipQueryKeys.userEkips(meId, params), exact: true });
+    }));
+  }, [activeTab, meId]);
+  const refresh = usePullToRefresh(`${meId}:${activeTab}`, reloadTab);
+
+  useFocusEffect(useCallback(() => {
+    if (!meId) return;
+    void reloadTab();
     if (showRequests && requestsGroupId) {
       void queryClient.invalidateQueries({
         queryKey: ekipQueryKeys.applications(meId, { ekipId: requestsGroupId, statusFilter: EkipApplicationStatus.PENDING_HOST_APPROVAL, pageSize: 50 }),
@@ -222,7 +230,7 @@ export function ActivityScreenComponent({
     if (showMembers && membersGroupId) {
       void queryClient.invalidateQueries({ queryKey: ekipQueryKeys.members(meId, { ekipId: membersGroupId, pageSize: 50 }), exact: true, refetchType: 'active' });
     }
-  }, [activeTab, meId, membersGroupId, requestsGroupId, showMembers, showRequests]));
+  }, [reloadTab, meId, membersGroupId, requestsGroupId, showMembers, showRequests]));
 
   const toHostRequest = useCallback(
     (application: HostEkipApplication, group: Group): GroupRequest => {
@@ -812,17 +820,8 @@ export function ActivityScreenComponent({
       ? isLoadingMoreJoined
       : isLoadingMoreMyApplications;
 
-  const handleRefreshActiveTab = useCallback(() => {
-    if (activeTab === 'created') {
-      void loadCreatedEkips();
-    } else if (activeTab === 'joined') {
-      void loadJoinedEkips();
-    } else if (activeTab === 'requested') {
-      void loadMyApplications();
-    }
-  }, [activeTab, loadCreatedEkips, loadJoinedEkips, loadMyApplications]);
-
   const handleLoadMoreActiveTab = useCallback(() => {
+    if (refresh.refreshing) return;
     if (activeTab === 'created' && createdHasMore && !isLoadingCreated && !isLoadingMoreCreated) {
       void loadCreatedEkips(createdCursor);
     } else if (activeTab === 'joined' && joinedHasMore && !isLoadingJoined && !isLoadingMoreJoined) {
@@ -837,6 +836,7 @@ export function ActivityScreenComponent({
     }
   }, [
     activeTab,
+    refresh.refreshing,
     createdHasMore,
     isLoadingCreated,
     isLoadingMoreCreated,
@@ -905,28 +905,31 @@ export function ActivityScreenComponent({
 
   return (
     <View style={styles.container}>
-      <FlatList<Group | MyEkipApplication>
-        ref={flatListRef}
-        contentOffset={initialOffset}
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
-        refreshing={isLoadingActiveTab}
-        onRefresh={handleRefreshActiveTab}
-        onEndReached={handleLoadMoreActiveTab}
-        onEndReachedThreshold={0.4}
-        ListFooterComponent={listFooter}
-        data={listData}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        initialNumToRender={4}
-        maxToRenderPerBatch={4}
-        windowSize={5}
-        removeClippedSubviews={Platform.OS === 'android'}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={contentContainerStyle}
-        ItemSeparatorComponent={ActivityItemSeparator}
-        ListEmptyComponent={emptyList}
-      />
+      <PullRefreshFrame listRef={flatListRef} {...refresh}>
+        <FlatList<Group | MyEkipApplication>
+          ref={flatListRef}
+          contentOffset={initialOffset}
+          scrollEventThrottle={16}
+          bounces={false}
+          overScrollMode="never"
+          contentInsetAdjustmentBehavior="never"
+          onScroll={handleScroll}
+          onEndReached={handleLoadMoreActiveTab}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={listFooter}
+          data={listData}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          initialNumToRender={4}
+          maxToRenderPerBatch={4}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={contentContainerStyle}
+          ItemSeparatorComponent={ActivityItemSeparator}
+          ListEmptyComponent={emptyList}
+        />
+      </PullRefreshFrame>
 
       {/* Requests Modal Sheet */}
       <RequestsModal

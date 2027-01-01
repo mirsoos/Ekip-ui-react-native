@@ -93,6 +93,7 @@ const normalizedSaved = (params: SavedEkipsParams = {}) => ({
 });
 
 export const ekipQueryKeys = {
+  featured: (userId: string, cityId: string) => scopedKey(userId, 'EkipGrpc', 'GetFeaturedEkips', { cityId }),
   details: (userId: string, ekipId: string) => scopedKey(userId, 'EkipGrpc', 'GetEkipDetails', { ekipId }),
   feed: (userId: string, params: EkipFeedParams) => scopedKey(userId, 'EkipGrpc', 'GetEkipFeed', normalizedFeed(params)),
   userEkips: (userId: string, params: UserEkipsParams) => scopedKey(userId, 'EkipGrpc', 'GetUserEkips', normalizedUserEkips(params)),
@@ -132,6 +133,10 @@ function options<T>(userId: string, key: readonly unknown[], operation: () => Pr
 
 export function ekipDetailsOptions(userId: string, ekipId: string) {
   return options(userId, ekipQueryKeys.details(userId, ekipId), () => ekipService.getEkipDetails(ekipId), Boolean(ekipId));
+}
+
+export function featuredEkipsOptions(userId: string, cityId: string) {
+  return options(userId, ekipQueryKeys.featured(userId, cityId), () => ekipService.getFeaturedEkips(cityId), Boolean(cityId));
 }
 
 export function ekipFeedOptions(userId: string, params: EkipFeedParams) {
