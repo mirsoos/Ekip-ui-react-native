@@ -13,6 +13,7 @@ export default function ChatConversationRoute() {
   const convId = typeof id === 'string' ? id : id?.[0];
   const conversationQuery = useConversationSummary(userId, convId);
   const conv = conversationQuery.data;
+  const handleBack = useCallback(() => router.dismissTo('/(tabs)/chat'), [router]);
   useFocusEffect(useCallback(() => {
     if (!convId || !userId) return;
     void useChatStore.getState().refreshConversationMessages(convId, userId).catch(() => {});
@@ -24,10 +25,10 @@ export default function ChatConversationRoute() {
 
   return (
     <ScreenLayout
-      header={<ChatHeader conversation={conv} onBack={() => router.back()} />}
+      header={<ChatHeader conversation={conv} onBack={handleBack} />}
       screenKey={`conversation-${convId}`}
     >
-      <ConversationScreen key={`${userId}:${convId}`} conversationId={convId} onBack={() => router.back()} />
+      <ConversationScreen key={`${userId}:${convId}`} conversationId={convId} onBack={handleBack} />
     </ScreenLayout>
   );
 }
