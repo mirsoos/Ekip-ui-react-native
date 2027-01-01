@@ -23,7 +23,7 @@ import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { CoverPicker } from '../components/CoverPicker';
 import { CategoryTypeSelector } from '../components/CategoryTypeSelector';
 import { AISuggestionsSheet } from '../components/AISuggestionsSheet';
-import { SelectMembersSheet } from '../components/SelectMembersSheet';
+import { SelectMembersSheet, type Companion } from '../components/SelectMembersSheet';
 import { CityPickerSheet, type SelectedCity } from '@/src/features/auth/components/CityPickerSheet';
 import { useTheme, spacing, sharedStyles } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
@@ -34,7 +34,7 @@ import { locationService } from '@/src/services/location/locationService';
 import { useAuthStore } from '@/src/store/authStore';
 import { useEkipMutations } from '@/src/features/ekip/services/ekipMutations';
 import { mediaService, MediaUsageContext } from '@/src/services/media/mediaService';
-import type { Group, GroupCategory, GroupType, Profile } from '@/src/types/database';
+import type { Group, GroupCategory, GroupType } from '@/src/types/database';
 
 const totalSteps = 4;
 
@@ -85,7 +85,7 @@ export const CreateScreen = React.memo(
     const [description, setDescription] = useState('');
     const [category, setCategory] = useState<GroupCategory>('entertainment');
     const [groupType, setGroupType] = useState<GroupType>('solo');
-    const [initialMembers, setInitialMembers] = useState<Profile[]>([]);
+    const [initialMembers, setInitialMembers] = useState<Companion[]>([]);
     const [showMembersSheet, setShowMembersSheet] = useState(false);
     const scrollViewRef = useRef<any>(null);
     const [minMembers, setMinMembers] = useState('2');
@@ -163,7 +163,7 @@ export const CreateScreen = React.memo(
     }, [step, title, description, groupType, initialMembers.length, minMembers, cityId, eventDate, eventTime, isUploadingCover, isCreating]);
 
     const toggleInitialMember = useCallback(
-      (profile: Profile) => {
+      (profile: Companion) => {
         setInitialMembers((prev) => {
           const exists = prev.some((m) => m.id === profile.id);
           if (exists) {

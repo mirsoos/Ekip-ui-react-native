@@ -1,5 +1,6 @@
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FloatingGlassHeader } from '@/src/components/common/FloatingGlassHeader';
 import { LanguageSwitcherPill } from '@/src/components/common/LanguageSwitcherPill';
@@ -17,14 +18,14 @@ export function AuthStep({ title, onBack, children }: React.PropsWithChildren<{
   return (
     <View style={styles.root}>
       <FloatingGlassHeader animated title={title} onBack={onBack} trailing={<LanguageSwitcherPill />} />
-      <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+      <KeyboardAwareScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag" bottomOffset={spacing.xxl}
         contentContainerStyle={[styles.content, {
           paddingTop: getSinglePillContentPaddingTop(insets.top),
           paddingBottom: spacing.xxl + insets.bottom,
         }]}>
         {children}
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </View>
   );
 }

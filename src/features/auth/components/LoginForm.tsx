@@ -1,5 +1,6 @@
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassInput, GlassButton } from '@/src/components/glass';
 import { FormField, FormSection } from '@/src/components/common/FormLayout';
@@ -134,11 +135,11 @@ export function LoginForm({
   return (
     <View style={styles.root}>
       <FloatingGlassHeader animated onBack={onBack} title={t('auth.login')} trailing={<LanguageSwitcherPill />} />
-      <ScrollView
+      <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets
+        bottomOffset={spacing.xxl}
         contentContainerStyle={[styles.container, {
           paddingTop: getSinglePillContentPaddingTop(insets.top),
           paddingBottom: spacing.xxl + insets.bottom,
@@ -202,7 +203,7 @@ export function LoginForm({
           <View style={[styles.line, { backgroundColor: colors.divider }]} />
         </View>
         <SocialAuthRow onSelect={onOAuth} />
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </View>
   );
 }

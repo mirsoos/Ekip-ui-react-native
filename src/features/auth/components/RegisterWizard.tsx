@@ -1,9 +1,9 @@
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
   Platform,
   ActivityIndicator,
@@ -21,7 +21,7 @@ import { FormField, FormSection } from '@/src/components/common/FormLayout';
 import { FloatingGlassHeader } from '@/src/components/common/FloatingGlassHeader';
 import { LanguageSwitcherPill } from '@/src/components/common/LanguageSwitcherPill';
 import { Icons } from '@/src/lib/icons';
-import { useTheme } from '@/src/lib/theme';
+import { layout, useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
 import { useToast } from '@/src/lib/ToastContext';
 import { allInterests } from '@/src/lib/demoData';
@@ -40,7 +40,7 @@ import {
 } from '../services/authService';
 import { isValidAdultBirthDate } from '../services/birthDate';
 import { CityPickerSheet, type SelectedCity } from './CityPickerSheet';
-import { VerifyContactSheet } from './VerifyContactSheet';
+import { ContactVerification } from './ContactVerification';
 import { RegisterPreviewCard } from './RegisterPreviewCard';
 import { RegistrationMediaSection } from './RegistrationMediaSection';
 import { RegistrationInterestsSection } from './RegistrationInterestsSection';
@@ -107,7 +107,7 @@ export function RegisterWizardComponent({
   const registrationAttempt = useRef<{ identity: string; key: string } | null>(null);
   const [checkingName, setCheckingName] = useState(false);
   const formRevision = useRef(0);
-  const [verifyTarget, setVerifyTarget] = useState<{ channel: OtpChannelValue; identifier: string } | null>(null);
+
 
   // Step 1: Personal Details & Location
   const [gender, setGender] = useState<UserGenderValue>(UserGenderCode.MALE);
@@ -326,11 +326,11 @@ export function RegisterWizardComponent({
         </View>
       </FloatingGlassHeader>
 
-      <ScrollView
+      <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets={true}
+        bottomOffset={layout.bottomNavClearance}
         contentContainerStyle={[
           styles.container,
           {
@@ -395,25 +395,9 @@ export function RegisterWizardComponent({
                 />
               </FormField>
 
-              {phoneNumber.trim().length >= 7 && (
-                <TouchableOpacity
-                  activeOpacity={0.75}
-                  onPress={() =>
-                    setVerifyTarget({ channel: OtpChannel.SMS, identifier: phoneNumber.trim() })
-                  }
-                  style={[styles.verifyBadgeBtn, { alignSelf: isRTL ? 'flex-start' : 'flex-end' }]}
-                >
-                  <Text style={styles.verifyBadgeText}>
-                    {phoneVerified
-                      ? isRTL
-                        ? '✓ شماره تایید شد'
-                        : '✓ Phone verified'
-                      : isRTL
-                        ? 'تایید شماره با کد پیامکی (OTP)'
-                        : 'Verify phone with OTP'}
-                  </Text>
-                </TouchableOpacity>
-              )}
+              <ContactVerification key={phoneNumber.trim()} channel={OtpChannel.SMS}
+                identifier={phoneNumber.trim()} valid={phoneNumber.trim().length >= 7} verified={phoneVerified}
+                onVerified={({ channel, ...proof }) => setProofs(prev => ({ ...prev, [channel]: proof }))} />
 
               {!isOAuthMode ? (
                 <>
@@ -427,25 +411,9 @@ export function RegisterWizardComponent({
                       autoCapitalize="none"
                     />
                   </FormField>
-                  {email.trim().includes('@') && (
-                    <TouchableOpacity
-                      activeOpacity={0.75}
-                      onPress={() =>
-                        setVerifyTarget({ channel: OtpChannel.EMAIL, identifier: email.trim() })
-                      }
-                      style={[styles.verifyBadgeBtn, { alignSelf: isRTL ? 'flex-start' : 'flex-end' }]}
-                    >
-                      <Text style={styles.verifyBadgeText}>
-                        {emailVerified
-                          ? isRTL
-                            ? '✓ ایمیل تایید شد'
-                            : '✓ Email verified'
-                          : isRTL
-                            ? 'تایید ایمیل با کد (OTP)'
-                            : 'Verify email with OTP'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
+                  <ContactVerification key={email.trim()} channel={OtpChannel.EMAIL}
+                    identifier={email.trim()} valid={email.trim().includes('@')} verified={emailVerified}
+                    onVerified={({ channel, ...proof }) => setProofs(prev => ({ ...prev, [channel]: proof }))} />
                   <FormField label={t('auth.password')} hint={t('auth.passwordMinimum')} colors={colors} textAlign={textAlign}>
                     <GlassInput
                       icon="Lock"
@@ -645,7 +613,7 @@ export function RegisterWizardComponent({
             </TouchableOpacity>
           </View>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View
         style={[
@@ -722,15 +690,6 @@ export function RegisterWizardComponent({
         onClose={() => setCitySheetOpen(false)}
       />
 
-      {verifyTarget && (
-        <VerifyContactSheet
-          open={Boolean(verifyTarget)}
-          channel={verifyTarget.channel}
-          identifier={verifyTarget.identifier}
-          onVerified={({ channel, ...proof }) => setProofs((prev) => ({ ...prev, [channel]: proof }))}
-          onClose={() => setVerifyTarget(null)}
-        />
-      )}
     </View>
   );
 }
@@ -763,17 +722,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     marginTop: 7,
-  },
-  verifyBadgeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
-  },
-  verifyBadgeText: {
-    color: '#10b981',
-    fontSize: 11,
-    fontWeight: '700',
   },
   oauthEmailHint: {
     fontSize: 12,

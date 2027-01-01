@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { StyleSheet, BackHandler, Keyboard, KeyboardAvoidingView, Platform } from 'react-native';
+import { StyleSheet, BackHandler, Keyboard, View } from 'react-native';
 import { WelcomeView } from '../components/WelcomeView';
 import { LoginForm } from '../components/LoginForm';
 import { TwoFactorView } from '../components/TwoFactorView';
@@ -117,8 +117,7 @@ export function AuthScreen({ onComplete }: { onComplete: (isNewUser?: boolean) =
       : `auth-register-${oauthPrefill ? 'oauth' : 'std'}-${language}`;
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <View
       style={styles.container}
     >
       <ScreenTransition screenKey={activeScreenKey}>
@@ -168,7 +167,7 @@ export function AuthScreen({ onComplete }: { onComplete: (isNewUser?: boolean) =
         onSubmitToken={submitIdToken}
         onClose={() => setDevSheetOpen(false)}
       />
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

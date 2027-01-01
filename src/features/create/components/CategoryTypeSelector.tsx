@@ -1,3 +1,4 @@
+import type { Companion } from './SelectMembersSheet';
 // --- START OF FILE CategoryTypeSelector.tsx ---
 
 import React, { useState, useEffect, useMemo } from 'react';
@@ -8,7 +9,7 @@ import { TactileSegmented } from '@/src/components/common/TactileSegmented';
 import { Icons } from '@/src/lib/icons';
 import { useTheme } from '@/src/lib/theme';
 import { useI18n } from '@/src/lib/i18n';
-import type { GroupCategory, GroupType, Profile } from '@/src/types/database';
+import type { GroupCategory, GroupType } from '@/src/types/database';
 
 export const CategoryTypeSelector = React.memo(function CategoryTypeSelector({
   category,
@@ -22,7 +23,7 @@ export const CategoryTypeSelector = React.memo(function CategoryTypeSelector({
   groupType: GroupType;
   onChangeCategory: (cat: GroupCategory) => void;
   onChangeGroupType: (type: GroupType) => void;
-  initialMembers?: Profile[];
+  initialMembers?: Companion[];
   onOpenMembersSheet?: () => void;
 }) {
   const { colors } = useTheme();
